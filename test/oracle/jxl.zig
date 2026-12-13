@@ -67,7 +67,7 @@ pub fn toleranceFor(input: []const u8) ?Oracle.Tolerance {
     const raw = gpa.rawAlloc(c.work_len, .@"64", @returnAddress()) orelse return null;
     defer gpa.rawFree(raw[0..c.work_len], .@"64", @returnAddress());
     // The frames before an error still count, since they decode.
-    var s: image.jxl.Decoder.Skim = .{};
+    var s: image.jxl.Decoder.Skim = .empty;
     if (d.skim(raw[0..c.work_len], &s)) {} else |_| {}
     if (s.splines) return .{ .peak = 262, .rms = 6.55 };
     if (s.float) return .{ .peak = 8 };

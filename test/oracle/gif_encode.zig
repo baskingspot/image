@@ -64,6 +64,9 @@ fn reencode(input: []const u8, alloc: std.mem.Allocator, verify: bool) Error!?[]
             .pixels = image.PixelBuffer.init(c, .rgba8, width, height) catch unreachable,
             .duration = d,
             .disposal = if (clears(c, next)) .background else .none,
+
+            .x = 0,
+            .y = 0,
         });
     }
     const options: image.gif.EncodeOptions = .{};

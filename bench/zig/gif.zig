@@ -106,6 +106,8 @@ fn encodeAnim(in: []const u8, out: []u8) ?usize {
         const next = if (i + 1 < n) in[(i + 1) * canvas ..][0..canvas] else pixels;
         f.* = .{
             .pixels = image.PixelBuffer.init(@constCast(pixels), .rgba8, width, height) catch return null,
+            .x = 0,
+            .y = 0,
             .duration = image.flicks_per_second / 10,
             .disposal = if (clears(pixels, next)) .background else .none,
         };

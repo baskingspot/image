@@ -30,7 +30,17 @@ pub const Decoder = struct {
         try d.rebuild(&counter.writer);
         const len = counter.fullCount();
         if (len == 0 or len > d.max_len) return error.ImageTooLarge;
-        return .{ .width = @intCast(len), .height = 1, .native = .gray8 };
+        return .{
+            .width = @intCast(len),
+            .height = 1,
+            .native = .gray8,
+            .frame_count = null,
+            .loop_count = null,
+            .work_len = 0,
+            .is_opaque = false,
+            .background = null,
+            .metadata = .empty,
+        };
     }
 
     pub fn decodeFrame(d: *Decoder, dst: image.PixelBuffer, _: []u8) !?image.Frame {
@@ -38,7 +48,17 @@ pub const Decoder = struct {
         var w: std.Io.Writer = .fixed(dst.pixels[0..dst.width]);
         try d.rebuild(&w);
         if (w.end != dst.width) return error.Truncated;
-        return .{ .width = dst.width, .height = 1 };
+        return .{
+            .width = dst.width,
+            .height = 1,
+            .index = 0,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        };
     }
 
     fn rebuild(d: *const Decoder, w: *std.Io.Writer) !void {

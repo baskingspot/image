@@ -343,12 +343,32 @@ const GainMapDecoder = struct {
 
     pub fn decodeConfig(g: *GainMapDecoder) Error!image.Config {
         const c = try g.d.decodeConfig();
-        return .{ .width = 1, .height = 1, .native = .gray8, .metadata = c.metadata };
+        return .{
+            .width = 1,
+            .height = 1,
+            .native = .gray8,
+            .metadata = c.metadata,
+            .frame_count = null,
+            .loop_count = null,
+            .work_len = 0,
+            .is_opaque = false,
+            .background = null,
+        };
     }
 
     pub fn decodeFrame(g: *GainMapDecoder, dst: image.PixelBuffer, work: []u8) Error!?image.Frame {
         _ = work;
         dst.pixels[0] = @intFromBool((try g.decodeConfig()).metadata.gain_map);
-        return .{ .width = 1, .height = 1 };
+        return .{
+            .width = 1,
+            .height = 1,
+            .index = 0,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        };
     }
 };
