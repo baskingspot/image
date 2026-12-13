@@ -6,6 +6,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 /// The largest color cache the encoder uses.
 pub const max_cache_bits = 10;
@@ -458,8 +459,8 @@ fn lengthCodeCost(s: *Scratch, count: usize, use_max: bool) u64 {
     // counts fit 16 bits, and so does the sum of their lengths, at most 7
     // bits each: summed in 16 lanes of 16 bits, which keeps the sum out of
     // 512-bit vectors (see `sortKeys`).
-    comptime std.debug.assert(max_green * 7 < 1 << 16);
-    std.debug.assert(count <= max_green);
+    comptime assert(max_green * 7 < 1 << 16);
+    assert(count <= max_green);
     var hist: [19]u32 = @splat(0);
     var hist16: [19]u16 = @splat(0);
     for (s.tokens[0..count]) |tok| {

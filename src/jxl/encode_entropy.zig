@@ -11,6 +11,8 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 const BitWriter = @import("encode_bits.zig").BitWriter;
 const Bump = @import("encode_mem.zig").Bump;
@@ -278,7 +280,7 @@ pub const Code = struct {
             }
             return;
         }
-        std.debug.assert(scratch.len >= tokens.len);
+        assert(scratch.len >= tokens.len);
         var state: u32 = 0x130000;
         var i = tokens.len;
         while (i > 0) {
@@ -1030,7 +1032,7 @@ fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) 
     w.append(&@as([8]u8, @splat(0)));
     try testing.expect(!w.overflow);
 
-    var r: std.Io.Reader = .fixed(w.bytes());
+    var r: Io.Reader = .fixed(w.bytes());
     var br: BitReader = .init(&r, null);
     _ = try br.bits(16);
     const arena_buf = try testing.allocator.alloc(u8, 8 << 20);
@@ -1058,7 +1060,7 @@ test "hybrid integers match the decoder" {
             w.bits(0x0aff, 16);
             w.bits(s.extra, s.nbits);
             w.padToByte();
-            var r: std.Io.Reader = .fixed(w.bytes());
+            var r: Io.Reader = .fixed(w.bytes());
             var br: BitReader = .init(&r, null);
             _ = try br.bits(16);
             const dc: entropy.UintConfig = .{

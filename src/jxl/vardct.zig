@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const Io = std.Io;
 
 const BitReader = @import("BitReader.zig");
 const entropy = @import("entropy.zig");
@@ -1352,7 +1353,7 @@ test "decodeJpeg rebuilds a recompressed JPEG's coefficients and tables" {
             },
         },
     };
-    var r: std.Io.Reader = .fixed(file);
+    var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     _ = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, try d.jpegWorkLen());
@@ -1371,7 +1372,7 @@ test "decodeJpeg rebuilds a recompressed JPEG's coefficients and tables" {
     // 0x1005 for 0x1004, in byte 634): not a JPEG's table, as libjxl says.
     var odd = file[0..file.len].*;
     odd[634] ^= 1;
-    var r2: std.Io.Reader = .fixed(&odd);
+    var r2: Io.Reader = .fixed(&odd);
     var d2: Decoder = .init(&r2, .{});
     _ = try d2.decodeConfig();
     try testing.expectError(error.NotJpeg, d2.decodeJpeg(&coefs, work));
@@ -1381,13 +1382,13 @@ test "decodeJpeg rebuilds a recompressed JPEG's coefficients and tables" {
     // chroma from luma, which djxl will not rebuild either.
     var factor = file[0..file.len].*;
     factor[575] |= 1 << 3;
-    var r4: std.Io.Reader = .fixed(&factor);
+    var r4: Io.Reader = .fixed(&factor);
     var d4: Decoder = .init(&r4, .{});
     _ = try d4.decodeConfig();
     try testing.expectError(error.NotJpeg, d4.decodeJpeg(&coefs, work));
     var halved = file[0..file.len].*;
     halved[614] |= 1 << 3;
-    var r3: std.Io.Reader = .fixed(&halved);
+    var r3: Io.Reader = .fixed(&halved);
     var d3: Decoder = .init(&r3, .{});
     _ = try d3.decodeConfig();
     const h = try d3.decodeJpeg(&coefs, work);

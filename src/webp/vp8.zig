@@ -27,6 +27,7 @@ const testing = std.testing;
 const Io = std.Io;
 const tables = @import("vp8_tables.zig");
 const vfill = @import("../fill.zig").fill;
+const assert = std.debug.assert;
 
 pub const Error = error{
     ReadFailed,
@@ -1322,7 +1323,7 @@ pub const Rest = struct {
 pub fn decode(reader: *Io.Reader, len: u64, after: ?u64, fh: FrameHeader, work: []u8, sink: Sink) Error!Rest {
     const tail = after != null;
     const l = Layout.init(fh.width, fh.height, len + (after orelse 0)).?;
-    std.debug.assert(work.len >= l.total);
+    assert(work.len >= l.total);
     var st: State = .{ .l = l, .width = fh.width, .height = fh.height, .work = work };
     const cbuf = work[l.cbuf..][0..l.cbuf_len];
     var left = len;

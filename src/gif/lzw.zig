@@ -15,6 +15,8 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
+const Allocator = std.mem.Allocator;
 
 /// The most entries a table holds, and so the longest string a code can
 /// name.
@@ -89,7 +91,7 @@ pub const Decoder = struct {
     /// start 1 bit wide, already narrower than the next entry, 3: the
     /// width grows after the first code.
     pub fn init(table: *Table, min_bits: u4) Decoder {
-        std.debug.assert(min_bits <= 8);
+        assert(min_bits <= 8);
         const clear = @as(u16, 1) << min_bits;
         for (0..clear) |i| {
             table.tail[i] = i;
@@ -103,7 +105,7 @@ pub const Decoder = struct {
     /// `out_slack` bytes of its end, the end-of-information code, or a bad
     /// code.
     pub noinline fn decode(z: *Decoder, in: []const u8, in_pos: usize, out: []u8, out_pos: usize) Result {
-        std.debug.assert(out.len >= out_slack);
+        assert(out.len >= out_slack);
         const t = z.table;
         const clear = z.clear;
         const limit = out.len - out_slack;
@@ -216,7 +218,7 @@ pub const testing_encoder = struct {
     /// LZW codes for `data` with literals of `min_bits` bits. `clear_every`
     /// emits a clear code after that many codes once the table is full;
     /// null never clears again, so codes stay 12 bits (a deferred clear).
-    pub fn encode(gpa: std.mem.Allocator, data: []const u8, min_bits: u4, clear_every: ?usize) ![]u8 {
+    pub fn encode(gpa: Allocator, data: []const u8, min_bits: u4, clear_every: ?usize) ![]u8 {
         var out: std.ArrayList(u8) = .empty;
         errdefer out.deinit(gpa);
         var dict: std.StringHashMapUnmanaged(u16) = .empty;
@@ -227,7 +229,7 @@ pub const testing_encoder = struct {
         var acc: u64 = 0;
         var nbits: u6 = 0;
         const Put = struct {
-            fn put(o: *std.ArrayList(u8), g: std.mem.Allocator, a: *u64, n: *u6, code: u16, w: u4) !void {
+            fn put(o: *std.ArrayList(u8), g: Allocator, a: *u64, n: *u6, code: u16, w: u4) !void {
                 a.* |= @as(u64, code) << n.*;
                 n.* += w;
                 while (n.* >= 8) {

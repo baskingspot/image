@@ -19,6 +19,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const Allocator = std.mem.Allocator;
 
 pub const Error = error{
     /// Data that does not start with Clear (libtiff rejects it too), a
@@ -265,14 +266,14 @@ pub const Decoder = struct {
 };
 
 /// A TIFF LZW encoder for tests: new-style unless `old`.
-pub fn testEncode(gpa: std.mem.Allocator, data: []const u8, old: bool) ![]u8 {
+pub fn testEncode(gpa: Allocator, data: []const u8, old: bool) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     var bits: u64 = 0;
     var nbits: u7 = 0;
     var width: u4 = 9;
     const W = struct {
-        fn put(o: *std.ArrayList(u8), a: std.mem.Allocator, b: *u64, n: *u7, w: u4, c: u16, is_old: bool) !void {
+        fn put(o: *std.ArrayList(u8), a: Allocator, b: *u64, n: *u7, w: u4, c: u16, is_old: bool) !void {
             if (is_old) {
                 b.* |= @as(u64, c) << @intCast(n.*);
                 n.* += w;

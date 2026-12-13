@@ -19,6 +19,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const brotli = @import("compress").brotli;
 
@@ -206,7 +207,7 @@ pub const Bits = struct {
     }
 
     pub fn bits(b: *Bits, n: u6) Error!u32 {
-        std.debug.assert(n <= 32);
+        assert(n <= 32);
         if (n == 0) return 0;
         if (b.n < n) {
             try b.fill();
@@ -548,7 +549,7 @@ fn checkTables(j: *const Jbrd) Error!void {
 /// markers of no known type, the COM markers, the inter-marker data, and
 /// the tail at their bytes. The stream must end at the box's last byte.
 pub fn split(j: *Jbrd, compressed: []const u8, out: []u8, buffer: *BrotliBuffer) Error!void {
-    std.debug.assert(out.len == j.payload_len);
+    assert(out.len == j.payload_len);
     try decompressExact(compressed, out, buffer);
     var at: usize = 0;
     for (j.apps) |*a| if (a.type == .unknown) {

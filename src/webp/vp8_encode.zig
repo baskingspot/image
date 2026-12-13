@@ -29,6 +29,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const shared = @import("../encode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -1595,7 +1596,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
         var again: coder.Writer = .{ .out = w };
         e.writeFirst(&again);
         try again.finish();
-        std.debug.assert(again.written == first_len);
+        assert(again.written == first_len);
     }
     if (parts.tokens) |bytes| {
         try w.writeAll(bytes);
@@ -1603,7 +1604,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
         var again: coder.Writer = .{ .out = w };
         e.writeTokens(coder.Writer, &again);
         try again.finish();
-        std.debug.assert(again.written == parts.tokens_len);
+        assert(again.written == parts.tokens_len);
     }
     if (vp8_len % 2 == 1) try w.writeByte(0);
     if (extended) {

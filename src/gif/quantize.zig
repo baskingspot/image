@@ -28,6 +28,7 @@
 const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+const assert = std.debug.assert;
 
 pub const Method = enum { wu, median_cut, octree };
 
@@ -94,8 +95,8 @@ pub const Histogram = struct {
     /// A palette of at most `max` colors (1 to 256) for the pixels added,
     /// at least one and at most `pixels`; this consumes the histogram.
     pub fn palette(h: Histogram, method: Method, max: u16, refine: u8, pixels: u64, out: *Palette) void {
-        std.debug.assert(max >= 1);
-        std.debug.assert(max <= 256);
+        assert(max >= 1);
+        assert(max <= 256);
         // Wu's method reads the moments; the others, and k-means, cells.
         const n = if (method == .wu and refine == 0) 0 else h.gatherCells();
         switch (method) {
@@ -293,7 +294,7 @@ fn Wu(comptime U: type) type {
             // i is written after raw cell i is read, and entries are no
             // larger than cells, so no cell is overwritten before it is
             // read.
-            comptime std.debug.assert(@sizeOf(Cum) <= @sizeOf(Moment));
+            comptime assert(@sizeOf(Cum) <= @sizeOf(Moment));
             const m: *Table = @ptrCast(&work.moments);
             // Cumulative moments: each entry the sum over the box from the
             // origin, and the zero planes below the cells.

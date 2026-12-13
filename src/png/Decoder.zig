@@ -39,6 +39,7 @@ const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
 const zlib = @import("compress").zlib;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -376,7 +377,7 @@ fn peekChunk(d: *Decoder) Error!Chunk {
 
 /// Reads `buf.len` bytes of the chunk's data, at most `left`.
 fn readData(d: *Decoder, buf: []u8) Error!void {
-    std.debug.assert(buf.len <= d.left);
+    assert(buf.len <= d.left);
     d.reader.readSliceAll(buf) catch |e| return mapRead(e);
     if (d.check_crc) d.crc = crc32.update(d.crc, buf);
     d.left -= @intCast(buf.len);

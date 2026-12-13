@@ -9,6 +9,8 @@
 const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 const BitReader = @import("BitReader.zig");
 const Arena = @import("Arena.zig");
@@ -68,7 +70,7 @@ pub const UintConfig = struct {
 };
 
 fn ceilLog2(x: u32) u6 {
-    std.debug.assert(x > 0);
+    assert(x > 0);
     return @intCast(32 - @clz(x - 1));
 }
 
@@ -921,7 +923,7 @@ test "prefix table" {
 test "hybrid uint" {
     // split_exponent 4, msb 1, lsb 1: token 16 is 16 + ...
     const c: UintConfig = .{ .split_exp = 4, .msb = 1, .lsb = 1, .split = 16 };
-    var r: std.Io.Reader = .fixed(&.{ 0xff, 0x0a, 0b101, 0 });
+    var r: Io.Reader = .fixed(&.{ 0xff, 0x0a, 0b101, 0 });
     var br: BitReader = .init(&r, null);
     _ = try br.bits(16);
     try testing.expectEqual(@as(u32, 5), try c.value(5, &br));

@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const ent = @import("encode_entropy.zig");
 const dec = @import("modular.zig");
@@ -503,7 +504,7 @@ const packed_token_bits = 6;
 /// Packs `n` fields of `b`, `bits` wide each, into `out` from the low bits
 /// up.
 inline fn packFields(comptime bits: u4, comptime n: usize, b: *const [max_props]u8, out: []u8) void {
-    comptime std.debug.assert(n <= max_props);
+    comptime assert(n <= max_props);
     var acc: u64 = 0;
     comptime var nbits: u32 = 0;
     comptime var at: usize = 0;
@@ -811,7 +812,7 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
     var extra: [learn_tokens]f32 = undefined;
     for (&extra, 0..) |*e, t| e.* = extraBits(config, @intCast(t));
     // A node judges at most `split_samples` samples, so u16 counts hold.
-    std.debug.assert(options.split_samples <= std.math.maxInt(u16));
+    assert(options.split_samples <= std.math.maxInt(u16));
     const counts = try mem.alloc(u16, nprops * bucketsMax(&options) * judgedMax(&options) * learn_tokens);
     const bucket_n = try mem.alloc(u32, nprops * bucketsMax(&options));
     @memset(bucket_n, 0);

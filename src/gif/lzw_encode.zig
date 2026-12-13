@@ -14,6 +14,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 pub const max_codes = 4096;
 
@@ -50,10 +51,10 @@ pub const Encoder = struct {
     /// (2 to 8), and a clear code. `table` has a power of two of slots,
     /// at least `tableLen` of the frame's pixels.
     pub fn init(out: *Io.Writer, table: []u32, min_bits: u4) Io.Writer.Error!Encoder {
-        std.debug.assert(min_bits >= 2);
-        std.debug.assert(min_bits <= 8);
-        std.debug.assert(std.math.isPowerOfTwo(table.len));
-        std.debug.assert(table.len >= 64);
+        assert(min_bits >= 2);
+        assert(min_bits <= 8);
+        assert(std.math.isPowerOfTwo(table.len));
+        assert(table.len >= 64);
         const clear = @as(u16, 1) << min_bits;
         var e: Encoder = .{
             .out = out,

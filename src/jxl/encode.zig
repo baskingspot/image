@@ -20,6 +20,9 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Allocator = std.mem.Allocator;
 
 const shared = @import("../encode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -751,7 +754,7 @@ fn streamAt(c: *Ctx, k: u32) Stream {
             const p = c.local_pal;
             p.reset();
             const fits = findPalette(c, p, r);
-            std.debug.assert(fits);
+            assert(fits);
             sortPalette(p);
             s.tr.palette = p;
             s.meta = true;
@@ -1184,7 +1187,7 @@ fn encodeImpl(
     // code's longest; an ANS symbol's frequency is at least 1/4096, so
     // 12), and a residual, which wraps to 32 bits, at most 30 extra bits.
     // `Sizes.out` allows six bytes a sample, so the buffer cannot fill.
-    std.debug.assert(!bw.overflow);
+    assert(!bw.overflow);
 
     // The headers and the table of contents, then the sections.
     var hw: BitWriter = .init(toc_buf);
@@ -1194,7 +1197,7 @@ fn encodeImpl(
     hw.padToByte();
     for (sec_sizes) |sz| hw.u32Dist(sz, .{ .b(10), .bo(14, 1024), .bo(22, 17408), .bo(30, 4211712) });
     hw.padToByte();
-    std.debug.assert(!hw.overflow);
+    assert(!hw.overflow);
     try w.writeAll(hw.bytes());
     try w.writeAll(bw.bytes());
 }
@@ -1339,7 +1342,7 @@ fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, e
     try testing.expectEqualSlices(u8, want, got);
 }
 
-fn testImage(gpa: std.mem.Allocator, format: PixelFormat, w: u32, h: u32, kind: u8) ![]u8 {
+fn testImage(gpa: Allocator, format: PixelFormat, w: u32, h: u32, kind: u8) ![]u8 {
     const len = PixelBuffer.len(format, w, h).?;
     const buf = try gpa.alloc(u8, len);
     var prng: std.Random.DefaultPrng = .init(kind);
@@ -1380,7 +1383,7 @@ test "images round trip through our decoder" {
                 const efforts: []const Effort = if (kind == 2) &.{ .fast, .default } else &.{.default};
                 for (efforts) |e| {
                     roundTrip(f, s[0], s[1], px, e) catch |err| {
-                        std.debug.print("{t} {d}x{d} kind {d} effort {t}\n", .{ f, s[0], s[1], kind, e });
+                        print("{t} {d}x{d} kind {d} effort {t}\n", .{ f, s[0], s[1], kind, e });
                         return err;
                     };
                 }

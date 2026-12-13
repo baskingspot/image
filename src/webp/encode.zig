@@ -16,6 +16,7 @@ const vfill = @import("../fill.zig").fill;
 const builtin = @import("builtin");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const shared = @import("../encode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -480,7 +481,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     if (builtin.is_test) {
         var counter: codes.Counter = .{};
         st.emit(&counter, s);
-        std.debug.assert(counter.bits == bits);
+        assert(counter.bits == bits);
     }
     const vp8l_len = std.math.cast(u32, (bits + 7) / 8) orelse return error.ImageTooLarge;
     const extended = options.icc != null or options.exif != null or options.xmp != null;

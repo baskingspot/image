@@ -25,6 +25,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 pub const Error = error{
     ReadFailed,
@@ -1134,7 +1135,7 @@ pub fn decode(
     sink: Sink,
 ) Error!void {
     const l = Layout.init(width, height, max_groups).?;
-    std.debug.assert(work.len >= l.total);
+    assert(work.len >= l.total);
     const base = std.mem.alignForward(usize, @intFromPtr(work.ptr), 8) - @intFromPtr(work.ptr);
     const mem: []align(8) u8 = @alignCast(work[base..][0 .. l.total - 8]);
     const w: usize = width;

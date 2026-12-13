@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 pub const Error = error{BadFilter};
 
@@ -13,8 +14,8 @@ pub const Error = error{BadFilter};
 /// back), and `cur` holds whole pixels. `src` and `prev` are at least as
 /// long as `cur`; `src` is `cur` or does not overlap it.
 pub fn unfilter(filter: u8, cur: []u8, src: []const u8, prev: []const u8, bpp: usize) Error!void {
-    std.debug.assert(prev.len >= cur.len);
-    std.debug.assert(src.len >= cur.len);
+    assert(prev.len >= cur.len);
+    assert(src.len >= cur.len);
     switch (filter) {
         0 => if (src.ptr != cur.ptr) @memcpy(cur, src[0..cur.len]),
         1 => switch (bpp) {
@@ -94,7 +95,7 @@ fn pixels(
     const Wide = @Int(.unsigned, lanes * 8);
     const V = @Vector(lanes, i16);
     const B = @Vector(lanes, u8);
-    std.debug.assert(cur.len % bpp == 0);
+    assert(cur.len % bpp == 0);
     var a: V = @splat(0);
     var c: V = @splat(0);
     var i: usize = 0;
@@ -219,11 +220,11 @@ fn rows2(
     const V = @Vector(2 * lanes, i16);
     const B = @Vector(2 * lanes, u8);
     const w = cur0.len / bpp;
-    std.debug.assert(cur0.len % bpp == 0);
-    std.debug.assert(cur1.len == cur0.len);
-    std.debug.assert(src0.len >= cur0.len);
-    std.debug.assert(src1.len >= cur0.len);
-    std.debug.assert(prev.len >= cur0.len);
+    assert(cur0.len % bpp == 0);
+    assert(cur1.len == cur0.len);
+    assert(src0.len >= cur0.len);
+    assert(src1.len >= cur0.len);
+    assert(prev.len >= cur0.len);
     const S = struct {
         const Self = @This();
 

@@ -36,6 +36,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -1079,13 +1080,13 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
         fn write(context: *anyopaque, blob: decode.Blob, at: u64, bytes: []const u8) void {
             const s: *Self = @ptrCast(@alignCast(context));
             const k = @intFromEnum(blob.kind);
-            std.debug.assert(at == s.ends[k]);
-            std.debug.assert(!s.last[k]);
+            assert(at == s.ends[k]);
+            assert(!s.last[k]);
             const to: []u8 = if (blob.kind == .icc) &s.icc else &s.xmp;
             @memcpy(to[@intCast(at)..][0..bytes.len], bytes);
             s.ends[k] += bytes.len;
             s.last[k] = blob.endsAt(at, bytes.len);
-            std.debug.assert(s.last[k] == (blob.len != null));
+            assert(s.last[k] == (blob.len != null));
         }
     };
     for ([_]bool{ false, true }) |after| {

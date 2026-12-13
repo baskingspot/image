@@ -41,6 +41,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -407,7 +408,7 @@ pub fn keptTables(d: *const Decoder) Tables {
 /// keeps every coefficient (progressive, or its first scan codes fewer
 /// than all the components).
 pub fn frameParams(d: *const Decoder) FrameParams {
-    std.debug.assert(d.state != .start);
+    assert(d.state != .start);
     var f: FrameParams = .{
         .width = d.width,
         .height = d.height,

@@ -14,6 +14,7 @@ const testing = std.testing;
 const Io = std.Io;
 const tables = @import("vp8_encode_tables.zig");
 const bands = tables.bands;
+const assert = std.debug.assert;
 
 /// Codes booleans into `out` (section 7.3's encoder).
 pub const Writer = struct {
@@ -59,8 +60,8 @@ pub const Writer = struct {
         if (carry == 1) {
             // The interval never passes 1, so a carry has a byte that is
             // not 0xff to stop at, and each byte takes at most one.
-            std.debug.assert(w.has_cache);
-            std.debug.assert(w.cache < 0xff);
+            assert(w.has_cache);
+            assert(w.cache < 0xff);
             w.cache += 1;
             if (w.run > 0) {
                 w.emit(w.cache);

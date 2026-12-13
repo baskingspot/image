@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 /// How a pixel is laid out in memory: channel order, sample type, and
 /// whether color is premultiplied by alpha.
@@ -187,7 +188,7 @@ pub const PixelBuffer = struct {
     /// Row `y`, exactly `width` pixels long. Asserts `y < height` and a
     /// buffer that passed `check`.
     pub fn row(pb: PixelBuffer, y: u32) []u8 {
-        std.debug.assert(y < pb.height);
+        assert(y < pb.height);
         const start = pb.stride * y;
         return pb.pixels[start..][0 .. pb.width * pb.format.bytesPerPixel()];
     }
@@ -195,8 +196,8 @@ pub const PixelBuffer = struct {
     /// The `width` by `height` region at (`x`, `y`), sharing this buffer's
     /// memory. Asserts the region fits.
     pub fn sub(pb: PixelBuffer, x: u32, y: u32, width: u32, height: u32) PixelBuffer {
-        std.debug.assert(@as(u64, x) + width <= pb.width);
-        std.debug.assert(@as(u64, y) + height <= pb.height);
+        assert(@as(u64, x) + width <= pb.width);
+        assert(@as(u64, y) + height <= pb.height);
         const start = pb.stride * y + @as(usize, x) * pb.format.bytesPerPixel();
         return .{
             .pixels = if (width == 0 or height == 0) pb.pixels[0..0] else pb.pixels[start..],

@@ -5,6 +5,7 @@
 //! `detect` names a file's format.
 
 const std = @import("std");
+const testing = std.testing;
 
 pub const pixel = @import("pixel.zig");
 pub const PixelFormat = pixel.PixelFormat;
@@ -52,7 +53,7 @@ pub const tiff = @import("tiff/root.zig");
 pub const jxl = @import("jxl/root.zig");
 
 test {
-    std.testing.refAllDecls(@This());
+    testing.refAllDecls(@This());
     _ = decode;
     _ = detection;
     _ = @import("compress");

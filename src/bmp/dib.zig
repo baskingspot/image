@@ -27,6 +27,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -130,7 +131,7 @@ pub const Input = struct {
 
     /// Skips to offset `to`, which must not be behind.
     pub fn skipTo(in: *Input, to: u64) Error!void {
-        std.debug.assert(to >= in.pos);
+        assert(to >= in.pos);
         return in.skip(to - in.pos);
     }
 

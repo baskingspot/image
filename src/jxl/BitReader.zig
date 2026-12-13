@@ -11,6 +11,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const container = @import("container.zig");
 const Source = container.Source;
@@ -79,7 +80,7 @@ pub inline fn peek(br: *BitReader, n: u6) Error!u32 {
 }
 
 pub inline fn consume(br: *BitReader, n: u6) void {
-    std.debug.assert(n <= br.nbits);
+    assert(n <= br.nbits);
     br.buf >>= n;
     br.nbits -= n;
     br.pos += n;
@@ -87,7 +88,7 @@ pub inline fn consume(br: *BitReader, n: u6) void {
 
 /// Consumes `n` bits, which may be all 64 of a full buffer.
 fn consumeUpTo64(br: *BitReader, n: u32) void {
-    std.debug.assert(n <= br.nbits);
+    assert(n <= br.nbits);
     br.buf = if (n == 64) 0 else br.buf >> @intCast(n);
     br.nbits -= n;
     br.pos += n;
@@ -95,7 +96,7 @@ fn consumeUpTo64(br: *BitReader, n: u32) void {
 
 /// Reads `n` bits, at most 32.
 pub inline fn bits(br: *BitReader, n: u6) Error!u32 {
-    std.debug.assert(n <= 32);
+    assert(n <= 32);
     if (n == 0) return 0;
     const v = try br.peek(n);
     br.consume(n);
@@ -203,7 +204,7 @@ pub fn skipBits(br: *BitReader, n_in: u64) Error!void {
 /// Starts a section of `len` bytes at the current position, which is
 /// byte-aligned.
 pub fn beginSection(br: *BitReader, len: u64) Error!void {
-    std.debug.assert(br.pos % 8 == 0);
+    assert(br.pos % 8 == 0);
     br.end = std.math.add(u64, br.pos / 8, len) catch return error.BadHeader;
 }
 

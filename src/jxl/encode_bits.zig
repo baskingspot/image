@@ -5,6 +5,8 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 pub const BitWriter = struct {
     buf: []u8,
@@ -21,8 +23,8 @@ pub const BitWriter = struct {
 
     /// Writes the low `n` bits of `v`, `n` at most 56.
     pub inline fn bits(w: *BitWriter, v: u64, n: u6) void {
-        std.debug.assert(n <= 56);
-        std.debug.assert(n == 0 or v >> n == 0);
+        assert(n <= 56);
+        assert(n == 0 or v >> n == 0);
         w.acc |= v << w.nacc;
         w.nacc += n;
         while (w.nacc >= 8) {
@@ -51,13 +53,13 @@ pub const BitWriter = struct {
 
     /// The bytes written, after `padToByte`.
     pub fn bytes(w: *const BitWriter) []const u8 {
-        std.debug.assert(w.nacc == 0);
+        assert(w.nacc == 0);
         return w.buf[0..w.len];
     }
 
     /// Appends whole bytes, at a byte boundary.
     pub fn append(w: *BitWriter, data: []const u8) void {
-        std.debug.assert(w.nacc == 0);
+        assert(w.nacc == 0);
         if (data.len > w.buf.len - w.len) {
             w.overflow = true;
             return;
@@ -152,7 +154,7 @@ test "fields round trip through the decoder's reader" {
     w.enumField(13);
     w.boolean(true);
     w.padToByte();
-    var r: std.Io.Reader = .fixed(w.bytes());
+    var r: Io.Reader = .fixed(w.bytes());
     var br: BitReader = .init(&r, null);
     try testing.expectEqual(0x0aff, try br.bits(16));
     try testing.expectEqual(5000, try br.u32Dist(.{ .bo(9, 1), .bo(13, 1), .bo(18, 1), .bo(30, 1) }));

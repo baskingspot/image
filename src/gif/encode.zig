@@ -40,6 +40,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
+const Allocator = std.mem.Allocator;
 
 const shared = @import("../encode.zig");
 const decode = @import("../decode.zig");
@@ -701,7 +702,7 @@ const Decoder = @import("Decoder.zig");
 /// The canvas after each frame of `file`, as RGBA8.
 const Decoded = struct { config: decode.Config, canvases: [][]u8, frames: []decode.Frame };
 
-fn decodeAll(gpa: std.mem.Allocator, file: []const u8) !Decoded {
+fn decodeAll(gpa: Allocator, file: []const u8) !Decoded {
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
@@ -731,7 +732,7 @@ fn decodeAll(gpa: std.mem.Allocator, file: []const u8) !Decoded {
     return .{ .config = config, .canvases = try canvases.toOwnedSlice(gpa), .frames = try frames.toOwnedSlice(gpa) };
 }
 
-fn freeAll(gpa: std.mem.Allocator, all: anytype) void {
+fn freeAll(gpa: Allocator, all: anytype) void {
     for (all.canvases) |c| gpa.free(c);
     gpa.free(all.canvases);
     gpa.free(all.frames);
@@ -746,7 +747,7 @@ fn binarize(rgba: []u8) void {
     }
 }
 
-fn encodeAlloc(gpa: std.mem.Allocator, src: PixelBuffer, options: EncodeOptions) ![]u8 {
+fn encodeAlloc(gpa: Allocator, src: PixelBuffer, options: EncodeOptions) ![]u8 {
     const work = try gpa.alloc(u8, workLen(options, src.width, src.height).?);
     defer gpa.free(work);
     var aw: Io.Writer.Allocating = .init(gpa);

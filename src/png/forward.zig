@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 pub const Filter = enum(u8) { none = 0, sub = 1, up = 2, average = 3, paeth = 4 };
 
@@ -26,10 +27,10 @@ const W = @Vector(lanes, i16);
 /// pixel, at least 1. Returns the sum of the filtered bytes' magnitudes
 /// when `score` is set, and 0 otherwise.
 pub fn apply(f: Filter, out: []u8, cur: []const u8, prev: []const u8, bpp: usize, comptime score: bool) u64 {
-    std.debug.assert(out.len == cur.len);
-    std.debug.assert(prev.len >= cur.len);
-    std.debug.assert(bpp >= 1);
-    std.debug.assert(bpp <= 8);
+    assert(out.len == cur.len);
+    assert(prev.len >= cur.len);
+    assert(bpp >= 1);
+    assert(bpp <= 8);
     return switch (f) {
         .none => {
             @memcpy(out, cur);

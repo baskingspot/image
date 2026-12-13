@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const Io = std.Io;
 
 const BitReader = @import("BitReader.zig");
 const Dist = BitReader.Dist;
@@ -667,7 +668,7 @@ pub const Dims = struct {
 
 test "size header" {
     // small, height (3+1)*8 = 32, ratio 1: 32x32.
-    var r: std.Io.Reader = .fixed(&.{ 0xff, 0x0a, 0x47, 0 });
+    var r: Io.Reader = .fixed(&.{ 0xff, 0x0a, 0x47, 0 });
     var br: BitReader = .init(&r, null);
     _ = try br.bits(16);
     const s = try readSize(&br);

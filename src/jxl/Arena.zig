@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const Arena = @This();
 
@@ -47,7 +48,7 @@ pub fn mark(a: *const Arena) usize {
 }
 
 pub fn release(a: *Arena, m: usize) void {
-    std.debug.assert(m <= a.used);
+    assert(m <= a.used);
     a.used = m;
 }
 

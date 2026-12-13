@@ -32,6 +32,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const pixel = @import("pixel.zig");
 const PixelFormat = pixel.PixelFormat;
@@ -143,7 +144,7 @@ pub fn resize(dst: PixelBuffer, src: PixelBuffer, work: []u8, options: Options) 
         r.push(src.row(@intCast(sy))) catch unreachable;
         while (y < dst.height and r.take(dst.row(y))) y += 1;
     }
-    std.debug.assert(y == dst.height);
+    assert(y == dst.height);
 }
 
 /// A resize a row at a time: push the source's rows in order, and after
