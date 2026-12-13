@@ -30,7 +30,7 @@ pub const min_buffer_len = 64;
 /// an error before the decoder writes pixels or uses work memory, so a
 /// caller that sizes buffers from `Config` never allocates more than these
 /// allow.
-// ast-grep-ignore: public-struct-field-default -- the defaults are the limit policy; a caller lowers one
+// ast-grep-ignore: public-struct-field-default -- options bag: the limit policy, one knob lowered
 pub const Limits = struct {
     max_width: u32 = 0xFF_FFFF,
     max_height: u32 = 0xFF_FFFF,

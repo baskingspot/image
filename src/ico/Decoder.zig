@@ -63,7 +63,7 @@ pub fn Generic(comptime Png: type) type {
         const Self = @This();
         const has_png = Png != void;
 
-        // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+        // ast-grep-ignore: public-struct-field-default -- options bag: a cursor's defaults
         pub const Options = struct {
             limits: decode.Limits = .{},
             blob_sink: ?decode.BlobSink = null,

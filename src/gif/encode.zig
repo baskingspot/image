@@ -59,7 +59,7 @@ pub const Dither = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// How a frame with more than 256 colors gets its palette.
     quantizer: Quantizer = .wu,

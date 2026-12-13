@@ -94,7 +94,7 @@ pub const Colorspace = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: filter, edge, and colorspace are one knob each
-// ast-grep-ignore: public-struct-field-default -- options bag: filter, edge, and colorspace are one knob each
+// ast-grep-ignore: public-struct-field-default -- options bag: the filter, edge, and colorspace
 pub const Options = struct {
     filter: Filter = .default,
     edge: Edge = .clamp,

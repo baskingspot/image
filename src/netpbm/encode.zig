@@ -43,7 +43,7 @@ pub const Kind = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// The format to write; null picks PGM, PPM, or PAM from the source's
     /// channels.

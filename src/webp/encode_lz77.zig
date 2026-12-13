@@ -104,7 +104,7 @@ pub const Distances = struct {
 
 /// How the match finder searches.
 // ast-grep-ignore: public-struct-field-default -- options bag: chain and nice are the search's knobs
-// ast-grep-ignore: public-struct-field-default -- options bag: chain and nice are the search's knobs
+// ast-grep-ignore: public-struct-field-default -- options bag: the match search's knobs
 pub const Params = struct {
     /// Hash chain candidates tried per position, besides the pixel to the
     /// left and the one above.

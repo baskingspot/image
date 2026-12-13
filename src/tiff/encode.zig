@@ -56,7 +56,7 @@ pub const Effort = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     compression: Compression = .lzw,
     /// Horizontal differencing (Predictor 2) before LZW or Deflate, for

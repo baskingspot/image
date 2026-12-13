@@ -70,7 +70,7 @@ pub const Icc = struct {
 pub const MaxDepth = enum { @"8", @"16" };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     effort: Effort = .default,
     /// One filter for every row that is filtered, instead of the effort's.

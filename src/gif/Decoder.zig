@@ -46,7 +46,7 @@ const lzw = @import("lzw.zig");
 
 const Decoder = @This();
 
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,

@@ -61,7 +61,7 @@ pub const Effort = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// 0 (smallest) to 100 (best); values past 100 are 100.
     quality: u8 = 75,

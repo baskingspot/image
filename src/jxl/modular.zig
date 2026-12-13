@@ -870,7 +870,7 @@ fn validateTree(arena: *Arena, nodes: []const Node) Error!void {
 // Streams.
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const StreamOptions = struct {
     /// Decode only channels up to this size (after the meta channels).
     max_chan_size: u32 = 0xFF_FFFF,

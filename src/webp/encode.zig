@@ -28,7 +28,7 @@ const transform = @import("encode_transform.zig");
 const entropy = @import("encode_entropy.zig");
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// How hard the encoder works to make the file small, from 0 (fastest)
     /// to 9 (smallest), as cwebp's `-z` levels; values above 9 act as 9.

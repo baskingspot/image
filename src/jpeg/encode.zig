@@ -46,7 +46,7 @@ pub const Subsampling = enum {
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// libjpeg's quality, 1 to 100: T.81 K.1's tables scaled by 5000/q
     /// below 50 and by 200 - 2q from 50, each value kept within 1 to 255.

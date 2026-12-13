@@ -390,7 +390,7 @@ inline fn neighboursInside(d: []const i32, w: usize, x: usize, y: usize) Neighbo
 // Learning a tree.
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
-// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const LearnOptions = struct {
     /// The predictors a leaf may choose from.
     predictors: []const Predictor,
