@@ -63,12 +63,14 @@ pub const RenderingIntent = enum(u8) {
 /// it) and its name.
 pub const Icc = struct {
     /// 1 to 79 Latin-1 characters, no leading, trailing, or doubled spaces.
-    name: []const u8 = "ICC profile",
+    name: []const u8,
     profile: []const u8,
 };
 
 pub const MaxDepth = enum { @"8", @"16" };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeOptions = struct {
     effort: Effort = .default,
     /// One filter for every row that is filtered, instead of the effort's.
@@ -128,15 +130,15 @@ pub const AnimationFrame = struct {
     /// The frame's pixels, in any format, the size of its region.
     pixels: PixelBuffer,
     /// The region's top left corner on the canvas.
-    x: u32 = 0,
-    y: u32 = 0,
+    x: u32,
+    y: u32,
     /// How long to show the frame, in flicks (`image.flicks_per_second`);
     /// stored exactly when it is a fraction of a second with a numerator
     /// and denominator below 65536, and as the nearest such fraction
     /// otherwise.
-    duration: u64 = 0,
-    disposal: decode.Frame.Disposal = .none,
-    blend: decode.Frame.Blend = .src,
+    duration: u64,
+    disposal: decode.Frame.Disposal,
+    blend: decode.Frame.Blend,
 };
 
 /// PNG's largest width or height.
@@ -190,7 +192,14 @@ fn startZlib(fixed: *Work, out: *Io.Writer, options: zlib.encode.Options) void {
 /// Writes `src` as a PNG file. The bytes depend only on `src`'s pixels,
 /// `options`, and `work.len`, not on what `work` held before.
 pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u8) EncodeError!void {
-    const frame: AnimationFrame = .{ .pixels = src };
+    const frame: AnimationFrame = .{
+        .pixels = src,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
     return write(w, src.width, src.height, (&frame)[0..1], false, options, work);
 }
 
@@ -802,11 +811,25 @@ test "the bytes do not depend on what the work memory held" {
     defer gpa.free(got);
 
     const top = src.sub(0, 0, width, height / 2);
-    const half: AnimationFrame = .{ .pixels = src.sub(0, 0, width / 2, height / 2), .x = 7, .y = 5 };
+    const half: AnimationFrame = .{
+        .pixels = src.sub(0, 0, width / 2, height / 2),
+        .x = 7,
+        .y = 5,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
     for (std.enums.values(Effort)) |effort| {
         const options: EncodeOptions = .{ .effort = effort };
         for (0..2) |animated| {
-            const frames = [_]AnimationFrame{ .{ .pixels = src }, half };
+            const frames = [_]AnimationFrame{ .{
+                .pixels = src,
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+            }, half };
             @memset(work, 0);
             var w: Io.Writer = .fixed(want);
             if (animated == 1) {
@@ -864,7 +887,10 @@ test "metadata chunks are written and read" {
     try encode(&w, src, .{
         .gamma = 45455,
         .primaries = primaries,
-        .icc = .{ .profile = &profile },
+        .icc = .{
+            .profile = &profile,
+            .name = "ICC profile",
+        },
         .exif = exif_data,
         .density = .{ .x = 72, .y = 96, .unit = .per_inch },
     }, testWork());
@@ -885,7 +911,10 @@ test "metadata chunks are written and read" {
     var inflated: [4000]u8 = undefined;
     const n = try zlib.decode.decompress(w.buffered()[icc.offset..][0..@intCast(icc.len.?)], &inflated, null);
     try testing.expectEqualSlices(u8, &profile, inflated[0..n]);
-    const both: EncodeOptions = .{ .srgb = .perceptual, .icc = .{ .profile = "x" } };
+    const both: EncodeOptions = .{ .srgb = .perceptual, .icc = .{
+        .profile = "x",
+        .name = "ICC profile",
+    } };
     try testing.expectError(error.BadMetadata, encode(&w, src, both, testWork()));
     const spaces: EncodeOptions = .{ .icc = .{ .name = "two  spaces", .profile = "x" } };
     try testing.expectError(error.BadMetadata, encode(&w, src, spaces, testWork()));
@@ -968,12 +997,17 @@ test "an animation reads back frame by frame" {
             .pixels = try PixelBuffer.init(&a, .rgba8, 4, 4),
             .duration = decode.flicks_per_second / 10,
             .disposal = .background,
+            .x = 0,
+            .y = 0,
+            .blend = .src,
         },
         .{
             .pixels = try PixelBuffer.init(&b, .rgb8, 2, 1),
             .x = 1,
             .y = 2,
             .duration = decode.flicks_per_second / 30,
+            .disposal = .none,
+            .blend = .src,
         },
     };
     var w: Io.Writer = .fixed(&file);

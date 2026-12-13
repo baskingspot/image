@@ -14,6 +14,7 @@ All notable changes to image are recorded here. The format follows
 
 - `image.tiff.encode` starts each strip's zlib stream in the work memory with `initInPlace`, not by copying a 401,768-byte writer into place: 512 strips of a 512×2048 RGBA image encode in 5.9 ms, not 16.1 ms, and the bytes are unchanged.
 - `image.webp.encode` (lossless, `effort` 1 to 9), `image.webp.lossy.encode` with alpha, and `image.gif.encode` with `quantizer = .median_cut` or `.octree` write different bytes for some images, once: their sorts break ties by index, so a Zig release that changes `std.sort` cannot change their output. Files are within 1.3% of their old size, and each benchmark row's total within 0.11%; the default GIF quantizer, Wu's, is unchanged.
+- `image.Config`, `image.Frame`, `image.Metadata`, `image.Blob`, `png.AnimationFrame`, `gif.AnimationFrame`, `ico.Image`, `tga.Trailer`, and `tga.Extension` require every field: a literal that leaves one out no longer compiles, and the all-default value is `Metadata.empty`, `Trailer.empty`, or `Extension.empty`; the options bags (`image.Options`, `image.Limits`, `png.EncodeOptions`, `resize.Options`, and the rest) keep their defaults.
 
 ## [0.1.0] - 2026-11-04
 

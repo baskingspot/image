@@ -45,6 +45,8 @@ pub const Subsampling = enum {
     @"4:2:0",
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeOptions = struct {
     /// libjpeg's quality, 1 to 100: T.81 K.1's tables scaled by 5000/q
     /// below 50 and by 200 - 2q from 50, each value kept within 1 to 255.
@@ -447,7 +449,12 @@ const Encoder = struct {
             .{ &huffman.standard.ac_luma, &huffman.standard.ac_chroma },
         };
         try e.writeTablesAndScan(w, &specs, &sequential_scans[if (l.ncomp == 1) 0 else 1]);
-        var bw: BitWriter = .{ .w = w };
+        var bw: BitWriter = .{
+            .w = w,
+            .state = .{},
+            .len = 0,
+            .buf = undefined,
+        };
         var coder: Coder(false) = .{ .bw = &bw, .codes = &codes, .counts = undefined };
         var pred: [3]i32 = @splat(0);
         for (0..l.mcus_y) |iy| {
@@ -494,7 +501,12 @@ const Encoder = struct {
             codes[class][t] = .init(&spec_vals[class][t]);
         };
         try e.writeTablesAndScan(w, &specs, scan);
-        var bw: BitWriter = .{ .w = w };
+        var bw: BitWriter = .{
+            .w = w,
+            .state = .{},
+            .len = 0,
+            .buf = undefined,
+        };
         var coder: Coder(false) = .{ .bw = &bw, .codes = &codes, .counts = undefined };
         try e.runScan(false, &coder, scan);
         try bw.finish();

@@ -27,21 +27,29 @@ pub const Error = container.Error || error{
 
 src: Source,
 /// Unconsumed bits, the next one lowest; bits above `nbits` are zero.
-buf: u64 = 0,
-nbits: u32 = 0,
+buf: u64,
+nbits: u32,
 /// Bits consumed so far, and bytes loaded from the source.
-pos: u64 = 0,
-loaded: u64 = 0,
+pos: u64,
+loaded: u64,
 /// The byte where the current section ends, or `no_end`.
-end: u64 = no_end,
+end: u64,
 /// How many header bundles so far had extensions, which the oracle's
 /// comparison leaves out (test/oracle/jxl.zig).
-extensions: u32 = 0,
+extensions: u32,
 
 const no_end = std.math.maxInt(u64);
 
 pub fn init(r: *Io.Reader, sink: anytype) BitReader {
-    return .{ .src = .init(r, sink) };
+    return .{
+        .src = .init(r, sink),
+        .buf = 0,
+        .nbits = 0,
+        .pos = 0,
+        .loaded = 0,
+        .end = no_end,
+        .extensions = 0,
+    };
 }
 
 /// Loads bytes until at least 57 bits are buffered, the section ends (then

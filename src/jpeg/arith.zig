@@ -83,14 +83,14 @@ pub const fixed: Bin = states.len - 1;
 pub const Reader = struct {
     reader: *Io.Reader,
     /// The code register: Cx in the upper 16 bits.
-    c: u32 = 0,
+    c: u32,
     /// The interval register. 0x10000 at the start (D.2.7's note).
-    a: u32 = 0,
+    a: u32,
     /// Bits left in C's lower half before the next byte comes in.
-    ct: i32 = 0,
-    stop: huffman.Stop = .none,
+    ct: i32,
+    stop: huffman.Stop,
     /// Bytes consumed from the reader.
-    consumed: u64 = 0,
+    consumed: u64,
 
     /// Nothing to drop: bytes come in one at a time, as needed.
     pub fn reset(r: *Reader) void {
@@ -99,7 +99,14 @@ pub const Reader = struct {
 
     /// Initdec (D.2.7).
     pub fn init(reader: *Io.Reader) error{ReadFailed}!Reader {
-        var r: Reader = .{ .reader = reader };
+        var r: Reader = .{
+            .reader = reader,
+            .c = 0,
+            .a = 0,
+            .ct = 0,
+            .stop = .none,
+            .consumed = 0,
+        };
         try r.byteIn();
         r.c <<= 8;
         try r.byteIn();
@@ -191,9 +198,16 @@ pub const Reader = struct {
 /// The conditioning DAC sets for one table destination (F.1.4.4.1.4,
 /// F.1.4.4.2.1), with the defaults.
 pub const Conditioning = struct {
-    l: u4 = 0,
-    u: u4 = 1,
-    kx: u8 = 5,
+    l: u4,
+    u: u4,
+    kx: u8,
+
+    /// The all-default value: nothing set.
+    pub const empty: Conditioning = .{
+        .l = 0,
+        .u = 1,
+        .kx = 5,
+    };
 };
 
 /// The statistics areas: one per DC and one per AC table destination,
@@ -405,14 +419,18 @@ test "K.4.1's test sequence" {
 
 test "classification of the previous difference" {
     // The defaults: 0 is zero, 1 and 2 small, 3 and on large.
-    const d: Conditioning = .{};
+    const d: Conditioning = .empty;
     try testing.expectEqual(0, classify(0, d));
     try testing.expectEqual(1, classify(2, d));
     try testing.expectEqual(2, classify(-1, d));
     try testing.expectEqual(3, classify(3, d));
     try testing.expectEqual(4, classify(-3, d));
     // L = 2: magnitudes up to 2 count as zero.
-    const c: Conditioning = .{ .l = 2, .u = 3 };
+    const c: Conditioning = .{
+        .l = 2,
+        .u = 3,
+        .kx = 5,
+    };
     try testing.expectEqual(0, classify(-2, c));
     try testing.expectEqual(1, classify(3, c));
     try testing.expectEqual(1, classify(8, c));

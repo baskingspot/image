@@ -198,13 +198,13 @@ pub const Stop = union(enum) {
 pub const BitReader = struct {
     reader: *Io.Reader,
     /// The bits not yet consumed, from the most significant end.
-    acc: u64 = 0,
+    acc: u64,
     /// How many of `acc`'s bits came from the data. Below zero once the
     /// decoder has consumed some of the zero bits after the data's end.
-    n: i32 = 0,
-    stop: Stop = .none,
+    n: i32,
+    stop: Stop,
     /// Bytes consumed from the reader.
-    consumed: u64 = 0,
+    consumed: u64,
 
     /// Tops `acc` up to at least 57 bits of data, unless the data ends.
     pub fn refill(br: *BitReader) error{ReadFailed}!void {
@@ -420,7 +420,12 @@ pub inline fn difference(br: *BitReader, t: *const Table) Error!u16 {
 /// Progressive scans' state that carries across blocks: the run of
 /// end-of-band blocks.
 pub const Progressive = struct {
-    eobrun: u32 = 0,
+    eobrun: u32,
+
+    /// The all-default value: nothing set.
+    pub const empty: Progressive = .{
+        .eobrun = 0,
+    };
 };
 
 /// G.1.2.1: the first DC scan of a block's successive approximation.
@@ -576,7 +581,13 @@ test "bit reader: stuffing, fill bytes, and markers" {
     // A data byte 0xFF (as FF 00, and FF FF 00), then a marker.
     const data = "\x12\xff\x00\x34\xff\xff\x00\x56\xff\xd9";
     var r: Io.Reader = .fixed(data);
-    var br: BitReader = .{ .reader = &r };
+    var br: BitReader = .{
+        .reader = &r,
+        .acc = 0,
+        .n = 0,
+        .stop = .none,
+        .consumed = 0,
+    };
     try br.refill();
     try testing.expectEqual(Stop{ .marker = 0xd9 }, br.stop);
     try testing.expectEqual(40, br.n);
@@ -597,7 +608,13 @@ test "bit reader: the fast path stops at 0xFF" {
     data[13] = 0xff;
     data[14] = 0x00;
     var r: Io.Reader = .fixed(&data);
-    var br: BitReader = .{ .reader = &r };
+    var br: BitReader = .{
+        .reader = &r,
+        .acc = 0,
+        .n = 0,
+        .stop = .none,
+        .consumed = 0,
+    };
     for (0..38) |i| {
         try br.need();
         try testing.expectEqual(data[if (i < 14) i else i + 1], br.bits(8));
@@ -611,7 +628,13 @@ test "huffman decoding" {
     // Category 0 is 00, category 11 is 111111110.
     const data = [_]u8{ 0b00111111, 0b11000000 };
     var r: Io.Reader = .fixed(&data);
-    var br: BitReader = .{ .reader = &r };
+    var br: BitReader = .{
+        .reader = &r,
+        .acc = 0,
+        .n = 0,
+        .stop = .none,
+        .consumed = 0,
+    };
     try br.need();
     try testing.expectEqual(0, try br.decode(&t));
     try testing.expectEqual(11, try br.decode(&t));

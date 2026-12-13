@@ -31,6 +31,8 @@ const prefix_max_bits = 15;
 /// A hybrid integer configuration: values below 2^split_exp are tokens;
 /// above, a token carries the exponent, `msb` bits after the top one, and
 /// the low `lsb` bits, and the rest follow raw.
+// ast-grep-ignore: public-struct-field-default -- the defaults are the spec's hybrid integer configuration
+// ast-grep-ignore: public-struct-field-default -- the defaults are the spec's hybrid integer configuration
 pub const Config = struct {
     split_exp: u5 = 4,
     msb: u5 = 2,
@@ -105,6 +107,8 @@ pub const Histograms = struct {
     }
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const BuildOptions = struct {
     use_prefix: bool = false,
     config: Config = .{},

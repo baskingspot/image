@@ -93,6 +93,8 @@ pub const Colorspace = enum {
     srgb,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: filter, edge, and colorspace are one knob each
+// ast-grep-ignore: public-struct-field-default -- options bag: filter, edge, and colorspace are one knob each
 pub const Options = struct {
     filter: Filter = .default,
     edge: Edge = .clamp,
@@ -168,9 +170,9 @@ pub const Resizer = struct {
     src_width: u32,
     src_height: u32,
     /// Source rows pushed so far.
-    pushed: u32 = 0,
+    pushed: u32,
     /// The next destination row to take.
-    next: u32 = 0,
+    next: u32,
 
     edge: Edge,
     channels: u3,
@@ -335,6 +337,8 @@ pub const Resizer = struct {
             .row_stride = l.row_stride,
             .out = l.slice(f32, work, .out),
             .pack = l.slice(u8, work, .pack),
+            .pushed = 0,
+            .next = 0,
         };
         if (empty) return r;
         const h: Axis = .init(src_width, dst_width, options.filter);

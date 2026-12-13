@@ -134,9 +134,9 @@ pub fn optimal(freq: *const [256]u64) Spec {
 /// out 64 at a time, and a word without a 0xff byte is stored whole.
 pub const BitWriter = struct {
     w: *Io.Writer,
-    state: Fast.State = .{},
-    len: usize = 0,
-    buf: [4096]u8 = undefined,
+    state: Fast.State,
+    len: usize,
+    buf: [4096]u8,
 
     /// More bytes than a block's codes take, every byte stuffed: 64
     /// codes and values of at most 27 bits in a sequential scan, and in a
@@ -291,7 +291,12 @@ var big: [20000]u8 = undefined;
 test "the bit writer stuffs 0xff bytes and pads with ones" {
     var out: [16]u8 = undefined;
     var w: Io.Writer = .fixed(&out);
-    var bw: BitWriter = .{ .w = &w };
+    var bw: BitWriter = .{
+        .w = &w,
+        .state = .{},
+        .len = 0,
+        .buf = undefined,
+    };
     try bw.put(0xff, 8);
     try bw.put(0b101, 3);
     try bw.finish();
@@ -299,7 +304,12 @@ test "the bit writer stuffs 0xff bytes and pads with ones" {
     // Whole words, with and without 0xff bytes, across the staging
     // buffer's end.
     w = .fixed(&big);
-    bw = .{ .w = &w };
+    bw = .{
+        .w = &w,
+        .state = .{},
+        .len = 0,
+        .buf = undefined,
+    };
     for (0..3000) |i| try bw.put(if (i % 3 == 0) 0xffff_ff00 else 0x1234_5678, 32);
     try bw.put(1, 1);
     try bw.finish();

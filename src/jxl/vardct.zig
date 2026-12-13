@@ -112,7 +112,7 @@ const BlockCtx = struct {
 pub const CoeffSink = struct {
     ctx: *anyopaque,
     /// Whether the frame's pixels are made too.
-    pixels: bool = true,
+    pixels: bool,
     lf: *const fn (ctx: *anyopaque, s: *const Shared, lf: QuantLf) Error!void,
     block: *const fn (ctx: *anyopaque, s: *const Shared, b: QuantBlock) Error!void,
 };
@@ -163,11 +163,11 @@ pub const Jpeg = struct {
     /// order (the order a JPEG's scans code them, so the writer reorders
     /// nothing), rows of `blocks_x` blocks.
     coefs: [3][]i16,
-    got_quant: bool = false,
+    got_quant: bool,
     /// Per component and coefficient in zigzag order, the ratio of the
     /// luma and the component's quantization steps in `cfl_bits` fixed
     /// point, which chroma from luma scales by.
-    ratio: [3][64]i32 = undefined,
+    ratio: [3][64]i32,
 
     /// The JPEG component of channels X, Y, B.
     const component = [3]usize{ 1, 0, 2 };
@@ -191,6 +191,8 @@ pub const Jpeg = struct {
             .blocks_y = undefined,
             .quant = undefined,
             .coefs = undefined,
+            .got_quant = false,
+            .ratio = undefined,
         };
         var at: usize = 0;
         for (0..3) |c| {
@@ -315,14 +317,14 @@ pub const Shared = struct {
     quant_bias: [3]f32,
     quant_bias_numerator: f32,
 
-    global_scale: u32 = 0,
-    quant_lf: u32 = 0,
-    mul_lf: [3]f32 = undefined,
-    block_ctx: BlockCtx = .{},
-    color_factor: u32 = 84,
-    base_x: f32 = 0,
-    base_b: f32 = 1,
-    lf_cfl: [3]f32 = .{ 0, 0, 0 },
+    global_scale: u32,
+    quant_lf: u32,
+    mul_lf: [3]f32,
+    block_ctx: BlockCtx,
+    color_factor: u32,
+    base_x: f32,
+    base_b: f32,
+    lf_cfl: [3]f32,
     /// Each channel's chroma subsampling shifts.
     hs: [3]u5,
     vs: [3]u5,
@@ -339,34 +341,34 @@ pub const Shared = struct {
     cfl_x: []i8,
     cfl_b: []i8,
     tiles_x: usize,
-    used_acs: u32 = 0,
+    used_acs: u32,
 
-    mults: [quant.num_tables][]const f32 = @splat(&.{}),
+    mults: [quant.num_tables][]const f32,
     /// The DCT8 table's raw entries (channels X, Y, B, each 64 in stored
     /// layout), when it is raw: a recompressed JPEG's quantization tables.
-    raw_dct8: ?[]const i32 = null,
-    num_histograms: u32 = 1,
+    raw_dct8: ?[]const i32,
+    num_histograms: u32,
     /// Per pass and order class, the three channels' coefficient orders.
-    orders: [max_passes][num_orders][]u16 = undefined,
-    codes: [max_passes]entropy.Code = undefined,
+    orders: [max_passes][num_orders][]u16,
+    codes: [max_passes]entropy.Code,
     /// Coefficients kept between passes, per group, when there are
     /// several passes.
-    coeffs: []i32 = &.{},
-    passes_done: []u8 = &.{},
-    sink: ?CoeffSink = null,
+    coeffs: []i32,
+    passes_done: []u8,
+    sink: ?CoeffSink,
 
     /// The frame's pixels before the filters: three planes of `bw * 8`
     /// by `bh * 8`, or with `ring_rows`, a ring of that many rows where
     /// row y is at `y % ring_rows` (whole group rows, which no varblock
     /// crosses).
     planes: [3][]f32,
-    ring_rows: usize = 0,
+    ring_rows: usize,
     /// With a ring, copies of rows `tail_y .. tail_y + tail_rows` of the
     /// channels not subsampled vertically, which the ring has dropped
     /// while a band's window still reads them (`pixelRow`).
-    tail: [3][]f32 = @splat(&.{}),
-    tail_y: usize = 0,
-    tail_rows: usize = 0,
+    tail: [3][]f32,
+    tail_y: usize,
+    tail_rows: usize,
 
     /// Takes the planes: whole, or with `ring_rows`, the ring. They are
     /// cleared only with subsampled channels: otherwise every block has a
@@ -449,6 +451,25 @@ pub const Shared = struct {
             .ring_rows = ring_rows,
             .hs = .{ @intCast(fh.hShift(0)), @intCast(fh.hShift(1)), @intCast(fh.hShift(2)) },
             .vs = .{ @intCast(fh.vShift(0)), @intCast(fh.vShift(1)), @intCast(fh.vShift(2)) },
+            .global_scale = 0,
+            .quant_lf = 0,
+            .mul_lf = undefined,
+            .block_ctx = .{},
+            .color_factor = 84,
+            .base_x = 0,
+            .base_b = 1,
+            .lf_cfl = .{ 0, 0, 0 },
+            .used_acs = 0,
+            .mults = @splat(&.{}),
+            .raw_dct8 = null,
+            .num_histograms = 1,
+            .orders = undefined,
+            .codes = undefined,
+            .coeffs = &.{},
+            .passes_done = &.{},
+            .tail = @splat(&.{}),
+            .tail_y = 0,
+            .tail_rows = 0,
         };
         if (!image.xyb) s.base_b = 0;
         for (&s.lf) |*p| p.* = try arena.alloc(f32, n);
@@ -622,10 +643,38 @@ pub fn readHfMeta(
     const cw = (r.w + 7) / 8;
     const ch = (r.h + 7) / 8;
     var img: modular.Image = try .init(arena, 4, 0, 0, bitdepth);
-    img.buf[0] = .{ .w = @intCast(cw), .h = @intCast(ch), .hshift = 3, .vshift = 3 };
-    img.buf[1] = .{ .w = @intCast(cw), .h = @intCast(ch), .hshift = 3, .vshift = 3 };
-    img.buf[2] = .{ .w = count, .h = 2 };
-    img.buf[3] = .{ .w = @intCast(r.w), .h = @intCast(r.h) };
+    img.buf[0] = .{
+        .w = @intCast(cw),
+        .h = @intCast(ch),
+        .hshift = 3,
+        .vshift = 3,
+        .data = &.{},
+        .ring = 0,
+    };
+    img.buf[1] = .{
+        .w = @intCast(cw),
+        .h = @intCast(ch),
+        .hshift = 3,
+        .vshift = 3,
+        .data = &.{},
+        .ring = 0,
+    };
+    img.buf[2] = .{
+        .w = count,
+        .h = 2,
+        .hshift = 0,
+        .vshift = 0,
+        .data = &.{},
+        .ring = 0,
+    };
+    img.buf[3] = .{
+        .w = @intCast(r.w),
+        .h = @intCast(r.h),
+        .hshift = 0,
+        .vshift = 0,
+        .data = &.{},
+        .ring = 0,
+    };
     try modular.decodeStream(br, arena, &img, @intCast(1 + 2 * num_lf_groups + g), .{ .global = tree });
     if (img.len != 4) return error.BadImage;
     if (img.buf[0].w != cw or img.buf[0].h != ch or img.buf[1].w != cw or img.buf[1].h != ch) return error.BadImage;

@@ -27,6 +27,8 @@ const lz77 = @import("encode_lz77.zig");
 const transform = @import("encode_transform.zig");
 const entropy = @import("encode_entropy.zig");
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeOptions = struct {
     /// How hard the encoder works to make the file small, from 0 (fastest)
     /// to 9 (smallest), as cwebp's `-z` levels; values above 9 act as 9.
@@ -304,7 +306,7 @@ const Coded = struct {
     fn bits(c: *const Coded, main: bool, s: *codes.Scratch) u64 {
         var n: u64 = if (c.cache_bits != 0) 5 else 1;
         if (main) n += if (c.meta) |m| 4 + m.bits(false, s) else 1;
-        var header: codes.Counter = .{};
+        var header: codes.Counter = .empty;
         for (c.groups) |*g| g.write(&header, s);
         n += header.bits;
         for (c.groups, c.histos) |*g, *h| n += g.dataBits(h);
@@ -479,7 +481,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     // The file: its size first, from the histograms.
     const bits = st.bits(s);
     if (builtin.is_test) {
-        var counter: codes.Counter = .{};
+        var counter: codes.Counter = .empty;
         st.emit(&counter, s);
         assert(counter.bits == bits);
     }
@@ -513,7 +515,14 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     try w.writeAll(head[0..hl]);
     if (options.icc) |b| try chunk(w, "ICCP", b);
     try chunkHead(w, "VP8L", vp8l_len);
-    var bw: codes.BitWriter = .{ .w = w };
+    var bw: codes.BitWriter = .{
+        .w = w,
+        .acc = 0,
+        .n = 0,
+        .len = 0,
+        .failed = false,
+        .buf = undefined,
+    };
     st.emit(&bw, s);
     try bw.finish();
     if (vp8l_len & 1 != 0) try w.writeByte(0);
@@ -533,7 +542,14 @@ pub fn encodeAlpha(w: *Io.Writer, plane: []const u8, width: u32, height: u32, ef
     var e: Encoding = undefined;
     try e.run(.{ .alpha = plane }, width, height, effort, work);
     e.st.header = false;
-    var bw: codes.BitWriter = .{ .w = w };
+    var bw: codes.BitWriter = .{
+        .w = w,
+        .acc = 0,
+        .n = 0,
+        .len = 0,
+        .failed = false,
+        .buf = undefined,
+    };
     e.st.emit(&bw, e.s);
     try bw.finish();
 }
@@ -874,6 +890,7 @@ fn chooseGroups(st: *Stream, wk: Work, l: Layout, plan: Plan, green_size: usize,
         .tile_group = ent,
         .histos = histos[0..l.clusters],
         .mem = wk.slice(u8, l.cluster, l.cluster_len),
+        .start = 0,
     };
     var best_bits = st.main.bits(true, s);
     var best: ?struct { start: u1, count: usize } = null;

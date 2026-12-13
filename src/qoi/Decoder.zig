@@ -29,7 +29,7 @@ pub const Error = decode.Error || error{
 
 reader: *Io.Reader,
 options: Options,
-state: State = .start,
+state: State,
 header: Header = undefined,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
@@ -47,7 +47,7 @@ const Header = struct {
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`, and stops after the end marker.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{ .reader = reader, .options = options, .state = .start };
 }
 
 /// Reads the 14-byte header. The native format is `rgb8` for a
@@ -66,11 +66,29 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .native = if (h.channels == 4) .rgba8 else .rgb8,
         .frame_count = 1,
         .is_opaque = h.channels == 3,
-        .metadata = .{ .transfer = switch (h.colorspace) {
-            0 => .srgb,
-            1 => .linear,
-            else => null,
-        } },
+        .metadata = .{
+            .transfer = switch (h.colorspace) {
+                0 => .srgb,
+                1 => .linear,
+                else => null,
+            },
+            .orientation = .top_left,
+            .gamma = null,
+            .primaries = null,
+            .intensity_target = null,
+            .cicp = null,
+            .mastering_display = null,
+            .content_light_level = null,
+            .jpeg_reconstruction = false,
+            .gain_map = false,
+            .density = null,
+            .icc = null,
+            .exif = null,
+            .xmp = null,
+        },
+        .loop_count = null,
+        .work_len = 0,
+        .background = null,
     };
 }
 
@@ -87,7 +105,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (dst.width != h.width or dst.height != h.height) return error.SizeMismatch;
     d.pixels(dst) catch |e| return d.fail(e);
     d.state = .done;
-    return .{ .width = h.width, .height = h.height, .is_opaque = h.channels == 3 };
+    return .{
+        .width = h.width,
+        .height = h.height,
+        .is_opaque = h.channels == 3,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 fn fail(d: *Decoder, e: Error) Error {

@@ -60,6 +60,8 @@ pub const Effort = enum {
     best,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeOptions = struct {
     /// 0 (smallest) to 100 (best); values past 100 are 100.
     quality: u8 = 75,
@@ -1310,11 +1312,31 @@ const Enc = struct {
     /// again straight to the output, its length still counted.
     fn code(e: *Enc) Parts {
         var spare: Io.Writer = .fixed(e.coefs[e.coefs_end..]);
-        var b1: coder.Writer = .{ .out = &spare };
+        var b1: coder.Writer = .{
+            .out = &spare,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         e.writeTokens(coder.Writer, &b1);
         const tokens: ?[]const u8 = if (b1.finish()) spare.buffered() else |_| null;
         var rest: Io.Writer = .fixed(spare.unusedCapacitySlice());
-        var b0: coder.Writer = .{ .out = &rest };
+        var b0: coder.Writer = .{
+            .out = &rest,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         e.writeFirst(&b0);
         const first: ?[]const u8 = if (b0.finish()) rest.buffered() else |_| null;
         return .{ .first = first, .first_len = b0.written, .tokens = tokens, .tokens_len = b1.written };
@@ -1593,7 +1615,17 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     if (parts.first) |bytes| {
         try w.writeAll(bytes);
     } else {
-        var again: coder.Writer = .{ .out = w };
+        var again: coder.Writer = .{
+            .out = w,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         e.writeFirst(&again);
         try again.finish();
         assert(again.written == first_len);
@@ -1601,7 +1633,17 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u
     if (parts.tokens) |bytes| {
         try w.writeAll(bytes);
     } else {
-        var again: coder.Writer = .{ .out = w };
+        var again: coder.Writer = .{
+            .out = w,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         e.writeTokens(coder.Writer, &again);
         try again.finish();
         assert(again.written == parts.tokens_len);

@@ -56,6 +56,7 @@ const sample = @import("sample.zig");
 
 const Decoder = @This();
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,
@@ -93,12 +94,22 @@ pub const Options = struct {
 /// The quantization and Huffman tables a stream defined, with those it
 /// inherited.
 pub const Tables = struct {
-    quant: [4][64]u16 = undefined,
-    quant_set: [4]bool = @splat(false),
-    dc_spec: [4]huffman.Spec = undefined,
-    ac_spec: [4]huffman.Spec = undefined,
-    dc_set: [4]bool = @splat(false),
-    ac_set: [4]bool = @splat(false),
+    quant: [4][64]u16,
+    quant_set: [4]bool,
+    dc_spec: [4]huffman.Spec,
+    ac_spec: [4]huffman.Spec,
+    dc_set: [4]bool,
+    ac_set: [4]bool,
+
+    /// The all-default value: nothing set.
+    pub const empty: Tables = .{
+        .quant = undefined,
+        .quant_set = @splat(false),
+        .dc_spec = undefined,
+        .ac_spec = undefined,
+        .dc_set = @splat(false),
+        .ac_set = @splat(false),
+    };
 };
 
 pub const Scale = enum(u2) {
@@ -170,47 +181,47 @@ reader: *Io.Reader,
 options: Options,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-state: State = .start,
+state: State,
 /// Bytes consumed from `reader`: where blobs start.
-pos: u64 = 0,
+pos: u64,
 /// A marker the entropy decoder read when its data ended.
 pending: ?u8 = null,
 
 // The frame (SOF).
-saw_sof: bool = false,
-progressive: bool = false,
+saw_sof: bool,
+progressive: bool,
 /// Arithmetic coding (SOF9, SOF10) rather than Huffman.
-arithmetic: bool = false,
+arithmetic: bool,
 /// The lossless process (SOF3) rather than the DCT.
-lossless: bool = false,
-precision: u8 = 8,
-width: u32 = 0,
-height: u32 = 0,
-ncomp: u8 = 0,
+lossless: bool,
+precision: u8,
+width: u32,
+height: u32,
+ncomp: u8,
 comps: [4]Component = undefined,
 
 // Tables, as defined so far.
 quant: [4][64]u16 = undefined,
-quant_set: [4]bool = @splat(false),
+quant_set: [4]bool,
 dc_spec: [4]huffman.Spec = undefined,
 ac_spec: [4]huffman.Spec = undefined,
-dc_set: [4]bool = @splat(false),
-ac_set: [4]bool = @splat(false),
-restart: u16 = 0,
+dc_set: [4]bool,
+ac_set: [4]bool,
+restart: u16,
 /// Arithmetic coding's conditioning (DAC): the DC L and U and the AC Kx
 /// of each table destination.
-cond: [16]arith.Conditioning = @splat(.{}),
+cond: [16]arith.Conditioning,
 
 // Markers before the first scan.
-jfif: bool = false,
+jfif: bool,
 adobe: ?u8 = null,
-metadata: decode.Metadata = .{},
-icc: Icc = .{},
+metadata: decode.Metadata,
+icc: Icc,
 /// What `Metadata.gain_map` needs: an MPF segment, and the gain map's
 /// namespace in the XMP or an ISO 21496-1 segment.
-mpf: bool = false,
-gain_map_xmp: Find = .{},
-gain_map_iso: bool = false,
+mpf: bool,
+gain_map_xmp: Find,
+gain_map_iso: bool,
 
 /// The scan whose header was read last.
 scan: Scan = undefined,
@@ -387,7 +398,31 @@ const markers = struct {
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`, and stops after EOI.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{
+        .reader = reader,
+        .options = options,
+        .state = .start,
+        .pos = 0,
+        .saw_sof = false,
+        .progressive = false,
+        .arithmetic = false,
+        .lossless = false,
+        .precision = 8,
+        .width = 0,
+        .height = 0,
+        .ncomp = 0,
+        .quant_set = @splat(false),
+        .dc_set = @splat(false),
+        .ac_set = @splat(false),
+        .restart = 0,
+        .cond = @splat(.empty),
+        .jfif = false,
+        .metadata = .empty,
+        .icc = .{},
+        .mpf = false,
+        .gain_map_xmp = .{},
+        .gain_map_iso = false,
+    };
 }
 
 /// The tables defined so far, for `Options.prior` of the next stream:
@@ -416,6 +451,7 @@ pub fn frameParams(d: *const Decoder) FrameParams {
         .precision = d.precision,
         .lossless = d.lossless,
         .multi_scan = d.progressive or d.scan.n < d.ncomp,
+        .sampling = @splat(.identity),
     };
     for (d.comps[0..d.ncomp], f.sampling[0..d.ncomp]) |c, *x| x.* = .{ .h = c.h, .v = c.v };
     return f;
@@ -440,6 +476,8 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .work_len = d.geo.work_len,
         .is_opaque = true,
         .metadata = d.metadata,
+        .loop_count = null,
+        .background = null,
     };
 }
 
@@ -459,7 +497,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (work.len < d.geo.work_len) return error.WorkTooSmall;
     d.frame(dst, work) catch |e| return d.fail(e);
     d.state = .done;
-    return .{ .width = dst.width, .height = dst.height, .is_opaque = true };
+    return .{
+        .width = dst.width,
+        .height = dst.height,
+        .is_opaque = true,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 /// A frame as a container states it before its JPEG stream, as TIFF's
@@ -470,17 +518,23 @@ pub const FrameParams = struct {
     /// 1 (gray), 2 (gray and alpha, as TIFF writes them), 3, or 4.
     components: u8,
     /// Each component's sampling factors, 1 to 4.
-    sampling: [4]Sampling = @splat(.{}),
+    sampling: [4]Sampling,
     /// 8 or 12 bits, or 2 to 16 for lossless.
-    precision: u8 = 8,
-    lossless: bool = false,
+    precision: u8,
+    lossless: bool,
     /// Whether to provide for a progressive stream, or one that codes its
     /// components in separate scans, which keep every coefficient until
     /// the last scan. Without it the bound covers single-scan streams
     /// only, and `decodeFrame` returns `error.WorkTooSmall` for the rest.
-    multi_scan: bool = true,
+    multi_scan: bool,
 
-    pub const Sampling = struct { h: u8 = 1, v: u8 = 1 };
+    pub const Sampling = struct {
+        h: u8,
+        v: u8,
+
+        /// Full resolution in both directions: no subsampling.
+        pub const identity: Sampling = .{ .h = 1, .v = 1 };
+    };
 };
 
 /// The work memory that `decodeFrame` needs for a stream whose frame
@@ -488,7 +542,31 @@ pub const FrameParams = struct {
 /// would state, without reading the stream. A stream whose frame differs
 /// may need more; `decodeFrame` checks, and returns `error.WorkTooSmall`.
 pub fn workLen(params: FrameParams, options: Options) Error!usize {
-    var d: Decoder = .{ .reader = undefined, .options = options };
+    var d: Decoder = .{
+        .reader = undefined,
+        .options = options,
+        .state = .start,
+        .pos = 0,
+        .saw_sof = false,
+        .progressive = false,
+        .arithmetic = false,
+        .lossless = false,
+        .precision = 8,
+        .width = 0,
+        .height = 0,
+        .ncomp = 0,
+        .quant_set = @splat(false),
+        .dc_set = @splat(false),
+        .ac_set = @splat(false),
+        .restart = 0,
+        .cond = @splat(.empty),
+        .jfif = false,
+        .metadata = .empty,
+        .icc = .{},
+        .mpf = false,
+        .gain_map_xmp = .{},
+        .gain_map_iso = false,
+    };
     d.width = params.width;
     d.height = params.height;
     d.precision = params.precision;
@@ -601,7 +679,7 @@ fn readHeader(d: *Decoder) Error!void {
     if (d.options.tables) |t| try d.readTables(t);
     // SOI resets the restart interval and the arithmetic conditioning.
     d.restart = 0;
-    d.cond = @splat(.{});
+    d.cond = @splat(.empty);
     const soi = d.reader.takeArray(2) catch |e| return mapRead(e);
     d.pos += 2;
     if (soi[0] != 0xff or soi[1] != markers.soi) return error.BadSignature;
@@ -830,7 +908,12 @@ fn readApp(d: *Decoder, m: u8) Error!void {
             try d.readInto(head[0..k]);
             if (k == exif_id.len and std.mem.eql(u8, head[0..k], exif_id)) {
                 if (d.metadata.exif != null) return d.skip(n - k);
-                const blob: decode.Blob = .{ .kind = .exif, .offset = d.pos, .len = n - k };
+                const blob: decode.Blob = .{
+                    .kind = .exif,
+                    .offset = d.pos,
+                    .len = n - k,
+                    .encoding = .raw,
+                };
                 var prefix: [4096]u8 = undefined;
                 const p = @min(n - k, prefix.len);
                 try d.pass(n - k, blob, 0, prefix[0..p], null);
@@ -841,7 +924,12 @@ fn readApp(d: *Decoder, m: u8) Error!void {
             const k2 = @min(n, xmp_id.len);
             try d.readInto(head[k..k2]);
             if (k2 == xmp_id.len and std.mem.eql(u8, head[0..k2], xmp_id) and d.metadata.xmp == null) {
-                const blob: decode.Blob = .{ .kind = .xmp, .offset = d.pos, .len = n - k2 };
+                const blob: decode.Blob = .{
+                    .kind = .xmp,
+                    .offset = d.pos,
+                    .len = n - k2,
+                    .encoding = .raw,
+                };
                 try d.pass(n - k2, blob, 0, &.{}, &d.gain_map_xmp);
                 d.metadata.xmp = blob;
                 return;
@@ -892,7 +980,12 @@ fn readIcc(d: *Decoder, seq: u8, count: u8, len: usize) Error!void {
         icc.* = .{
             .state = .open,
             .count = count,
-            .blob = .{ .kind = .icc, .offset = d.pos, .len = std.mem.readInt(u32, &size, .big) },
+            .blob = .{
+                .kind = .icc,
+                .offset = d.pos,
+                .len = std.mem.readInt(u32, &size, .big),
+                .encoding = .raw,
+            },
         };
     }
     if (icc.at + len > icc.blob.len.?) {
@@ -1309,7 +1402,13 @@ fn restartMarker(d: *Decoder, br: anytype, r: *Restarts) Error!void {
 
 /// A reader for the entropy-coded data that starts here.
 fn entropyReader(d: *Decoder, comptime R: type) Error!R {
-    if (R == huffman.BitReader) return .{ .reader = d.reader };
+    if (R == huffman.BitReader) return .{
+        .reader = d.reader,
+        .acc = 0,
+        .n = 0,
+        .stop = .none,
+        .consumed = 0,
+    };
     return R.init(d.reader) catch |e| mapRead(e);
 }
 
@@ -1477,7 +1576,13 @@ fn losslessScan(d: *Decoder, comptime S: type, w: Work, out: ?*Output(S)) Error!
     const g = d.geo;
     const s = d.scan;
     const vals = std.mem.bytesAsSlice(u16, std.mem.sliceAsBytes(w.coefs));
-    var br: huffman.BitReader = .{ .reader = d.reader };
+    var br: huffman.BitReader = .{
+        .reader = d.reader,
+        .acc = 0,
+        .n = 0,
+        .stop = .none,
+        .consumed = 0,
+    };
     const per_row = if (s.n == 1) d.comps[s.comp[0]].wb else g.mcus_x;
     var rs: Restarts = .{ .interval = d.restart, .togo = d.restart };
     // Each component's next row is the first after a restart.
@@ -1492,7 +1597,13 @@ fn losslessScan(d: *Decoder, comptime S: type, w: Work, out: ?*Output(S)) Error!
                 if (rs.interval != 0) {
                     if (rs.togo == 0) {
                         try d.restartMarker(&br, &rs);
-                        br = .{ .reader = d.reader };
+                        br = .{
+                            .reader = d.reader,
+                            .acc = 0,
+                            .n = 0,
+                            .stop = .none,
+                            .consumed = 0,
+                        };
                         first = @splat(true);
                     }
                     rs.togo -= @intCast(per_row);
@@ -1509,7 +1620,13 @@ fn losslessScan(d: *Decoder, comptime S: type, w: Work, out: ?*Output(S)) Error!
             if (rs.interval != 0) {
                 if (rs.togo == 0) {
                     try d.restartMarker(&br, &rs);
-                    br = .{ .reader = d.reader };
+                    br = .{
+                        .reader = d.reader,
+                        .acc = 0,
+                        .n = 0,
+                        .stop = .none,
+                        .consumed = 0,
+                    };
                     first = @splat(true);
                 }
                 rs.togo -= @intCast(per_row);
@@ -1619,13 +1736,13 @@ fn scanLoop(d: *Decoder, comptime R: type, w: Work, comptime kind: anytype) Erro
     const s = d.scan;
     var br = try d.entropyReader(R);
     var rs: Restarts = .{ .interval = d.restart, .togo = d.restart };
-    var prog: huffman.Progressive = .{};
+    var prog: huffman.Progressive = .empty;
     if (s.n == 1) {
         const c = &d.comps[s.comp[0]];
         for (0..c.hb) |by| {
             for (0..c.wb) |bx| {
                 try d.restartPoint(w, &br, &rs);
-                if (rs.interval != 0 and rs.togo + 1 == rs.interval) prog = .{};
+                if (rs.interval != 0 and rs.togo + 1 == rs.interval) prog = .empty;
                 const block = coefBlock(w, c, @intCast(bx), @intCast(by));
                 try d.decodeBlock(kind, w, &br, c, &prog, s, block);
                 try checkOverrun(&br);
@@ -1635,7 +1752,7 @@ fn scanLoop(d: *Decoder, comptime R: type, w: Work, comptime kind: anytype) Erro
         for (0..g.mcus_y) |my| {
             for (0..g.mcus_x) |mx| {
                 try d.restartPoint(w, &br, &rs);
-                if (rs.interval != 0 and rs.togo + 1 == rs.interval) prog = .{};
+                if (rs.interval != 0 and rs.togo + 1 == rs.interval) prog = .empty;
                 for (s.comp[0..s.n]) |ci| {
                     const c = &d.comps[ci];
                     for (0..c.v) |j| {
@@ -2014,14 +2131,62 @@ test "workLen and crop" {
         "\x28\xff\xd9" ++ "";
     var out: [64]u8 = undefined;
     const config = try testDecode(file, .gray8, .{}, &out);
-    const single = try workLen(.{ .width = 8, .height = 8, .components = 1, .multi_scan = false }, .{});
+    const single = try workLen(.{
+        .width = 8,
+        .height = 8,
+        .components = 1,
+        .multi_scan = false,
+        .sampling = @splat(.identity),
+        .precision = 8,
+        .lossless = false,
+    }, .{});
     try testing.expectEqual(config.work_len, single);
-    const multi = try workLen(.{ .width = 8, .height = 8, .components = 1 }, .{});
+    const multi = try workLen(.{
+        .width = 8,
+        .height = 8,
+        .components = 1,
+        .sampling = @splat(.identity),
+        .precision = 8,
+        .lossless = false,
+        .multi_scan = true,
+    }, .{});
     try testing.expect(multi > single);
-    try testing.expectError(error.BadHeader, workLen(.{ .width = 0, .height = 8, .components = 1 }, .{}));
-    try testing.expectError(error.Unsupported, workLen(.{ .width = 70000, .height = 8, .components = 1 }, .{}));
-    try testing.expectError(error.Unsupported, workLen(.{ .width = 8, .height = 8, .components = 5 }, .{}));
-    const bad: FrameParams = .{ .width = 8, .height = 8, .components = 3, .sampling = .{ .{ .h = 5 }, .{}, .{}, .{} } };
+    try testing.expectError(error.BadHeader, workLen(.{
+        .width = 0,
+        .height = 8,
+        .components = 1,
+        .sampling = @splat(.identity),
+        .precision = 8,
+        .lossless = false,
+        .multi_scan = true,
+    }, .{}));
+    try testing.expectError(error.Unsupported, workLen(.{
+        .width = 70000,
+        .height = 8,
+        .components = 1,
+        .sampling = @splat(.identity),
+        .precision = 8,
+        .lossless = false,
+        .multi_scan = true,
+    }, .{}));
+    try testing.expectError(error.Unsupported, workLen(.{
+        .width = 8,
+        .height = 8,
+        .components = 5,
+        .sampling = @splat(.identity),
+        .precision = 8,
+        .lossless = false,
+        .multi_scan = true,
+    }, .{}));
+    const bad: FrameParams = .{
+        .width = 8,
+        .height = 8,
+        .components = 3,
+        .sampling = .{ .{ .h = 5, .v = 1 }, .identity, .identity, .identity },
+        .precision = 8,
+        .lossless = false,
+        .multi_scan = true,
+    };
     try testing.expectError(error.BadHeader, workLen(bad, .{}));
     // A destination smaller than the frame: an error without
     // `Options.crop`, its top-left with it; a larger one, an error.

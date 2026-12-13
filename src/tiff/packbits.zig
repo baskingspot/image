@@ -16,14 +16,20 @@ pub const Error = error{
 pub const Decoder = struct {
     src: *Io.Reader,
     /// Bytes left in the current run, and for a repeat run its byte.
-    left: u8 = 0,
-    repeat: bool = false,
-    byte: u8 = 0,
+    left: u8,
+    repeat: bool,
+    byte: u8,
     /// Whether a fill has found the end of the data.
-    ended: bool = false,
+    ended: bool,
 
     pub fn init(src: *Io.Reader) Decoder {
-        return .{ .src = src };
+        return .{
+            .src = src,
+            .left = 0,
+            .repeat = false,
+            .byte = 0,
+            .ended = false,
+        };
     }
 
     pub fn read(d: *Decoder, dst: []u8) Error!void {

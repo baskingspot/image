@@ -37,7 +37,7 @@ pub const Input = struct {
     histos: []codes.Histogram,
     mem: []u8,
     /// Which grouping to start from.
-    start: u1 = 0,
+    start: u1,
 };
 
 /// The most entries the tiles' symbol lists take.

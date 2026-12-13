@@ -58,6 +58,8 @@ pub const Dither = enum {
     floyd_steinberg,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const EncodeOptions = struct {
     /// How a frame with more than 256 colors gets its palette.
     quantizer: Quantizer = .wu,
@@ -85,12 +87,12 @@ pub const AnimationFrame = struct {
     /// The frame's pixels, in any format, the size of its region.
     pixels: PixelBuffer,
     /// The region's top left corner on the canvas.
-    x: u32 = 0,
-    y: u32 = 0,
+    x: u32,
+    y: u32,
     /// How long to show the frame, in flicks (`image.flicks_per_second`);
     /// stored in hundredths of a second, rounded, at most 65535.
-    duration: u64 = 0,
-    disposal: decode.Frame.Disposal = .none,
+    duration: u64,
+    disposal: decode.Frame.Disposal,
 };
 
 /// GIF's largest width or height.
@@ -215,7 +217,13 @@ pub fn workLen(options: EncodeOptions, width: u32, height: u32) ?usize {
 
 /// Writes `src` as a GIF file.
 pub fn encode(w: *Io.Writer, src: PixelBuffer, options: EncodeOptions, work: []u8) EncodeError!void {
-    const frame: AnimationFrame = .{ .pixels = src };
+    const frame: AnimationFrame = .{
+        .pixels = src,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+    };
     return write(w, src.width, src.height, (&frame)[0..1], false, options, work);
 }
 
@@ -250,7 +258,7 @@ const State = struct {
     spill: []u8,
     /// The rows of the last frame counted whose indices are in `spill`.
     spilled_rows: u32 = 0,
-    global: quantize.Palette = .{},
+    global: quantize.Palette = .empty,
     /// Whether the canvas shows the previous frame's pixels exactly.
     prev_exact: bool = false,
 };
@@ -450,7 +458,7 @@ fn writeFrame(s: *State, f: AnimationFrame, prev_frame: ?AnimationFrame, first: 
         .skip = may_skip,
         .exact = true,
         .transparent = null,
-        .palette = .{},
+        .palette = .empty,
     };
     // Stored exactly if the colors fit, skipping if that fits, otherwise
     // without; quantized, skipping, if neither fits.
@@ -841,6 +849,9 @@ test "an animation keeps every frame, crops to what changes, and stores its timi
     for (&frames, 0..) |*f, i| f.* = .{
         .pixels = try PixelBuffer.init(&bufs[i], .rgba8, w, h),
         .duration = 7_056_000 * (i + 1),
+        .x = 0,
+        .y = 0,
+        .disposal = .none,
     };
     frames[3].disposal = .background;
     const options: EncodeOptions = .{ .loop_count = 3 };
@@ -889,7 +900,13 @@ test "after a quantized frame, a change is cropped, and a frame with few colors 
         bufs[2][(y * w + x) * 4 ..][0..3].* = @splat(@as(u8, @intCast((x + y) % 4)) * 80);
     };
     var frames: [3]AnimationFrame = undefined;
-    for (&frames, 0..) |*f, i| f.* = .{ .pixels = try PixelBuffer.init(&bufs[i], .rgba8, w, h) };
+    for (&frames, 0..) |*f, i| f.* = .{
+        .pixels = try PixelBuffer.init(&bufs[i], .rgba8, w, h),
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+    };
     const work = try gpa.alloc(u8, workLen(.{}, w, h).?);
     defer gpa.free(work);
     var aw: Io.Writer.Allocating = .init(gpa);
@@ -923,7 +940,13 @@ test "the contract's errors" {
     try testing.expectError(error.EmptyImage, encode(&w, try PixelBuffer.init(&px, .rgba8, 0, 2), .{}, work));
     try testing.expectEqual(null, workLen(.{}, 65536, 1));
     try testing.expectError(error.BadFrame, encodeAnimation(&w, 2, 2, &.{}, .{}, work));
-    try testing.expectError(error.BadFrame, encodeAnimation(&w, 2, 2, &.{.{ .pixels = src, .x = 1 }}, .{}, work));
+    try testing.expectError(error.BadFrame, encodeAnimation(&w, 2, 2, &.{.{
+        .pixels = src,
+        .x = 1,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+    }}, .{}, work));
 }
 
 test "an exact image too large to keep all its indices while counting comes back exactly" {

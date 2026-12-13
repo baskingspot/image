@@ -34,10 +34,10 @@ pub const Error = dib.Error || error{
 
 in: dib.Input,
 options: Options,
-state: State = .start,
+state: State,
 header: dib.Header = undefined,
 /// Where the pixels start: the file header's `bfOffBits`.
-offset: u32 = 0,
+offset: u32,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
 
@@ -47,7 +47,10 @@ const State = enum { start, config, done };
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`, and stops after the last row.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .in = .{ .r = reader }, .options = options };
+    return .{ .in = .{
+        .r = reader,
+        .pos = 0,
+    }, .options = options, .state = .start, .offset = 0 };
 }
 
 /// Reads the file and info headers. The native format is `bgr8`, or `bgra8`
@@ -70,7 +73,21 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
             .density = h.density,
             .transfer = if (h.color_space == dib.Header.srgb or h.color_space == dib.Header.windows) .srgb else null,
             .icc = d.icc(),
+            .orientation = .top_left,
+            .gamma = null,
+            .primaries = null,
+            .intensity_target = null,
+            .cicp = null,
+            .mastering_display = null,
+            .content_light_level = null,
+            .jpeg_reconstruction = false,
+            .gain_map = false,
+            .exif = null,
+            .xmp = null,
         },
+        .loop_count = null,
+        .work_len = 0,
+        .background = null,
     };
 }
 
@@ -88,7 +105,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (dst.width != h.width or dst.height != h.height) return error.SizeMismatch;
     d.pixels(dst) catch |e| return d.fail(e);
     d.state = .done;
-    return .{ .width = h.width, .height = h.height, .is_opaque = !h.hasAlpha() };
+    return .{
+        .width = h.width,
+        .height = h.height,
+        .is_opaque = !h.hasAlpha(),
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 /// The length of the JPEG or PNG stream after `error.EmbeddedJpeg` or
@@ -123,7 +150,12 @@ fn readHeaders(d: *Decoder) Error!void {
 fn icc(d: *const Decoder) ?decode.Blob {
     const p = d.header.profile;
     if (p[1] == 0) return null;
-    return .{ .kind = .icc, .offset = 14 + @as(u64, p[0]), .len = p[1] };
+    return .{
+        .kind = .icc,
+        .offset = 14 + @as(u64, p[0]),
+        .len = p[1],
+        .encoding = .raw,
+    };
 }
 
 fn pixels(d: *Decoder, dst: PixelBuffer) Error!void {

@@ -100,19 +100,19 @@ const Huff = packed struct(u32) {
 };
 
 pub const Code = struct {
-    lz77: Lz77 = .{},
+    lz77: Lz77,
     context_map: []u8,
     num_clusters: u32,
     use_prefix: bool,
     log_alpha: u5,
     configs: []UintConfig,
-    alias: []Alias = &.{},
+    alias: []Alias,
     /// Each cluster's prefix table starts at `huff_start[cluster]`.
-    huff: []Huff = &.{},
-    huff_start: []u32 = &.{},
+    huff: []Huff,
+    huff_start: []u32,
     /// Per cluster, the one symbol an ANS histogram can produce, or -1
     /// (always -1 for prefix codes).
-    single: []i32 = &.{},
+    single: []i32,
 
     /// Reads the histograms for `num_contexts` contexts.
     pub fn read(br: *BitReader, arena: *Arena, num_contexts_in: usize) Error!Code {
@@ -144,6 +144,10 @@ pub const Code = struct {
             .use_prefix = try br.boolean(),
             .log_alpha = undefined,
             .configs = try arena.alloc(UintConfig, num_clusters),
+            .alias = &.{},
+            .huff = &.{},
+            .huff_start = &.{},
+            .single = &.{},
         };
         code.log_alpha = if (code.use_prefix) prefix_max_bits else @intCast(5 + try br.bits(2));
         for (code.configs) |*c| c.* = try .read(br, code.log_alpha);
@@ -696,10 +700,10 @@ pub const Reader = struct {
     code: *const Code,
     state: u32,
     /// The LZ77 window (a power of two long), when LZ77 is on.
-    window: []u32 = &.{},
-    num_to_copy: u32 = 0,
-    copy_pos: u32 = 0,
-    num_decoded: u32 = 0,
+    window: []u32,
+    num_to_copy: u32,
+    copy_pos: u32,
+    num_decoded: u32,
     dist_multiplier: u32,
 
     /// Starts a stream. `max_symbols` bounds how many symbols it will
@@ -715,6 +719,10 @@ pub const Reader = struct {
             .code = code,
             .state = if (code.use_prefix) 0x130000 else try br.bits(32),
             .dist_multiplier = dist_multiplier,
+            .window = &.{},
+            .num_to_copy = 0,
+            .copy_pos = 0,
+            .num_decoded = 0,
         };
         if (code.lz77.enabled) {
             const n = std.math.ceilPowerOfTwo(usize, @max(1, @min(max_symbols, window_size))) catch window_size;

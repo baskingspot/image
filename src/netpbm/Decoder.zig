@@ -77,12 +77,12 @@ pub const Error = decode.Error || error{
 
 reader: *Io.Reader,
 options: Options,
-state: State = .start,
+state: State,
 /// The first image's header, which sets the canvas.
 first: Header = undefined,
 /// The header of the image being decoded.
 header: Header = undefined,
-frames: u32 = 0,
+frames: u32,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
 
@@ -167,7 +167,7 @@ const Header = struct {
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{ .reader = reader, .options = options, .state = .start, .frames = 0 };
 }
 
 /// Reads the first image's header. Calling it again returns the same
@@ -187,6 +187,10 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .native = native,
         .frame_count = if (h.magic.isSequence()) null else 1,
         .is_opaque = !native.hasAlpha(),
+        .loop_count = null,
+        .work_len = 0,
+        .background = null,
+        .metadata = .empty,
     };
 }
 
@@ -245,6 +249,11 @@ fn frameOf(d: *const Decoder) decode.Frame {
         .width = d.first.width,
         .height = d.first.height,
         .is_opaque = !d.first.native().hasAlpha(),
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
     };
 }
 

@@ -37,6 +37,8 @@ pub const Payload = enum {
     }
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a cursor's defaults
+// ast-grep-ignore: public-struct-field-default -- options bag: a cursor's defaults
 pub const Options = struct {
     /// Write a CUR, whose entries have hotspots, rather than an ICO.
     cursor: bool = false,
@@ -50,8 +52,8 @@ pub const Options = struct {
 pub const Image = struct {
     pixels: PixelBuffer,
     /// The hotspot, for a cursor.
-    hotspot: [2]u16 = .{ 0, 0 },
-    payload: Payload = .auto,
+    hotspot: [2]u16,
+    payload: Payload,
 };
 
 pub const Error = EncodeError || error{

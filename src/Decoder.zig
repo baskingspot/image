@@ -27,8 +27,8 @@ pub const Error = blk: {
 
 impl: Union,
 /// The frames `decodeFrame` has returned, and whether it has returned null.
-frames: u32 = 0,
-done: bool = false,
+frames: u32,
+done: bool,
 
 /// One field per format; a format without a decoder in this build holds
 /// `Missing` and is never active.
@@ -80,7 +80,11 @@ pub fn init(f: Format, reader: *Io.Reader, options: decode.Options) error{Unsupp
             inline for (@typeInfo(decode.Options).@"struct".fields) |field| {
                 if (@hasField(D.Options, field.name)) @field(o, field.name) = @field(options, field.name);
             }
-            return .{ .impl = @unionInit(Union, @tagName(tag), D.init(reader, o)) };
+            return .{
+                .impl = @unionInit(Union, @tagName(tag), D.init(reader, o)),
+                .frames = 0,
+                .done = false,
+            };
         },
     }
 }
@@ -132,7 +136,17 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
             const count = config.frame_count orelse return error.Unsupported;
             if (count > 1) return error.Unsupported;
             if (d.frames >= count) return null;
-            return .{ .width = config.width, .height = config.height, .is_opaque = config.is_opaque };
+            return .{
+                .width = config.width,
+                .height = config.height,
+                .is_opaque = config.is_opaque,
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+            };
         },
     }
 }
@@ -242,7 +256,32 @@ test "the final config, with what followed the frames" {
     const Late = struct {
         const Self = @This();
         fn decodeConfig(_: *Self) error{}!decode.Config {
-            return .{ .width = 2, .height = 3, .native = .rgba8, .metadata = .{ .gamma = 45455 } };
+            return .{
+                .width = 2,
+                .height = 3,
+                .native = .rgba8,
+                .metadata = .{
+                    .gamma = 45455,
+                    .orientation = .top_left,
+                    .transfer = null,
+                    .primaries = null,
+                    .intensity_target = null,
+                    .cicp = null,
+                    .mastering_display = null,
+                    .content_light_level = null,
+                    .jpeg_reconstruction = false,
+                    .gain_map = false,
+                    .density = null,
+                    .icc = null,
+                    .exif = null,
+                    .xmp = null,
+                },
+                .frame_count = null,
+                .loop_count = null,
+                .work_len = 0,
+                .is_opaque = false,
+                .background = null,
+            };
         }
         fn applyTrailer(_: *const Self, c: *decode.Config) void {
             c.background = .{ 1, 2, 3, 255 };

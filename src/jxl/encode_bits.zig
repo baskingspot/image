@@ -11,14 +11,20 @@ const Io = std.Io;
 pub const BitWriter = struct {
     buf: []u8,
     /// Bytes written to `buf`.
-    len: usize = 0,
-    acc: u64 = 0,
+    len: usize,
+    acc: u64,
     /// Bits in `acc`, under 8 between calls.
-    nacc: u6 = 0,
-    overflow: bool = false,
+    nacc: u6,
+    overflow: bool,
 
     pub fn init(buf: []u8) BitWriter {
-        return .{ .buf = buf };
+        return .{
+            .buf = buf,
+            .len = 0,
+            .acc = 0,
+            .nacc = 0,
+            .overflow = false,
+        };
     }
 
     /// Writes the low `n` bits of `v`, `n` at most 56.

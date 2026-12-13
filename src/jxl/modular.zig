@@ -31,12 +31,12 @@ pub const max_added_channels = 2048;
 pub const Channel = struct {
     w: u32,
     h: u32,
-    hshift: i16 = 0,
-    vshift: i16 = 0,
+    hshift: i16,
+    vshift: i16,
     /// `w * h` samples, row after row; or with `ring`, `ring` rows, row
     /// `y` at `y % ring`.
-    data: []i32 = &.{},
-    ring: u32 = 0,
+    data: []i32,
+    ring: u32,
 
     pub fn row(c: *const Channel, y: usize) []i32 {
         const at = if (c.ring == 0) y else y % c.ring;
@@ -49,13 +49,13 @@ pub const Channel = struct {
 };
 
 pub const WpHeader = struct {
-    p1c: i64 = 16,
-    p2c: i64 = 10,
-    p3c: [5]i64 = .{ 7, 7, 7, 0, 0 },
-    w: [4]u32 = .{ 0xd, 0xc, 0xc, 0xc },
+    p1c: i64,
+    p2c: i64,
+    p3c: [5]i64,
+    w: [4]u32,
 
     fn read(br: *BitReader) Error!WpHeader {
-        var h: WpHeader = .{};
+        var h: WpHeader = .empty;
         if (try br.boolean()) return h;
         h.p1c = try br.bits(5);
         h.p2c = try br.bits(5);
@@ -63,6 +63,14 @@ pub const WpHeader = struct {
         for (&h.w) |*w| w.* = try br.bits(4);
         return h;
     }
+
+    /// The all-default value: nothing set.
+    pub const empty: WpHeader = .{
+        .p1c = 16,
+        .p2c = 10,
+        .p3c = .{ 7, 7, 7, 0, 0 },
+        .w = .{ 0xd, 0xc, 0xc, 0xc },
+    };
 };
 
 pub const SqueezeParams = struct {
@@ -74,13 +82,13 @@ pub const SqueezeParams = struct {
 
 pub const Transform = struct {
     kind: Kind,
-    begin_c: u32 = 0,
-    rct_type: u32 = 0,
-    num_c: u32 = 0,
-    nb_colors: u32 = 0,
-    nb_deltas: u32 = 0,
-    predictor: u32 = 0,
-    squeezes: []SqueezeParams = &.{},
+    begin_c: u32,
+    rct_type: u32,
+    num_c: u32,
+    nb_colors: u32,
+    nb_deltas: u32,
+    predictor: u32,
+    squeezes: []SqueezeParams,
 
     pub const Kind = enum { rct, palette, squeeze };
 
@@ -97,12 +105,21 @@ pub const Transform = struct {
 
     fn read(br: *BitReader, arena: *Arena) Error!Transform {
         const id = try br.bits(2);
-        var t: Transform = .{ .kind = switch (id) {
-            0 => .rct,
-            1 => .palette,
-            2 => .squeeze,
-            else => return error.BadImage,
-        } };
+        var t: Transform = .{
+            .kind = switch (id) {
+                0 => .rct,
+                1 => .palette,
+                2 => .squeeze,
+                else => return error.BadImage,
+            },
+            .begin_c = 0,
+            .rct_type = 0,
+            .num_c = 0,
+            .nb_colors = 0,
+            .nb_deltas = 0,
+            .predictor = 0,
+            .squeezes = &.{},
+        };
         if (t.kind != .squeeze) {
             t.begin_c = try br.u32Dist(.{ .b(3), .bo(6, 8), .bo(10, 72), .bo(13, 1096) });
         }
@@ -157,13 +174,13 @@ pub const Predictor = enum(u8) {
 /// -1, its predictor, offset, multiplier, and context.
 pub const Node = struct {
     property: i16,
-    predictor: Predictor = .zero,
+    predictor: Predictor,
     /// The split value, or a leaf's offset.
-    value: i32 = 0,
+    value: i32,
     /// The child taken when the property is above the value (the other
     /// is next to it), or a leaf's context.
-    child: u32 = 0,
-    multiplier: i32 = 1,
+    child: u32,
+    multiplier: i32,
 
     inline fn next(nd: Node, v: i32) u32 {
         return if (v > nd.value) nd.child else nd.child + 1;
@@ -180,17 +197,31 @@ pub const Image = struct {
     /// Capacity; the first `len` are the channels.
     buf: []Channel,
     len: usize,
-    nb_meta: usize = 0,
+    nb_meta: usize,
     bitdepth: u32,
-    transforms: []Transform = &.{},
-    wp: WpHeader = .{},
+    transforms: []Transform,
+    wp: WpHeader,
 
     /// An image of `n` channels of `w` by `h`, with room for the
     /// channels transforms add.
     pub fn init(arena: *Arena, n: usize, w: u32, h: u32, bitdepth: u32) Error!Image {
         const buf = try arena.alloc(Channel, n + max_added_channels);
-        for (buf[0..n]) |*c| c.* = .{ .w = w, .h = h };
-        return .{ .buf = buf, .len = n, .bitdepth = bitdepth };
+        for (buf[0..n]) |*c| c.* = .{
+            .w = w,
+            .h = h,
+            .hshift = 0,
+            .vshift = 0,
+            .data = &.{},
+            .ring = 0,
+        };
+        return .{
+            .buf = buf,
+            .len = n,
+            .bitdepth = bitdepth,
+            .nb_meta = 0,
+            .transforms = &.{},
+            .wp = .empty,
+        };
     }
 
     pub fn channels(img: *const Image) []Channel {
@@ -223,6 +254,7 @@ pub const Image = struct {
                 .hshift = from.hshift,
                 .vshift = from.vshift,
                 .data = from.data[at * from.w ..][0 .. rows * from.w],
+                .ring = 0,
             };
             if (copy) {
                 const d = try arena.alloc(i32, c.data.len);
@@ -278,6 +310,8 @@ pub const Image = struct {
                     .h = @intCast(nb),
                     .hshift = -1,
                     .vshift = -1,
+                    .data = &.{},
+                    .ring = 0,
                 });
             },
             .squeeze => {
@@ -307,7 +341,14 @@ pub const Image = struct {
                             if (ch.vshift >= 0) ch.vshift += 1;
                             rh -= ch.h;
                         }
-                        const res: Channel = .{ .w = rw, .h = rh, .hshift = ch.hshift, .vshift = ch.vshift };
+                        const res: Channel = .{
+                            .w = rw,
+                            .h = rh,
+                            .hshift = ch.hshift,
+                            .vshift = ch.vshift,
+                            .data = &.{},
+                            .ring = 0,
+                        };
                         try img.insert(offset + (c - begin), res);
                     }
                 }
@@ -452,7 +493,14 @@ pub const Image = struct {
         const h = idx_ch.h;
         for (1..nb) |_| {
             const data = try arena.alloc(i32, @as(usize, w) * h);
-            try img.insert(c0 + 1, .{ .w = w, .h = h, .hshift = idx_ch.hshift, .vshift = idx_ch.vshift, .data = data });
+            try img.insert(c0 + 1, .{
+                .w = w,
+                .h = h,
+                .hshift = idx_ch.hshift,
+                .vshift = idx_ch.vshift,
+                .data = data,
+                .ring = 0,
+            });
         }
         const bit_depth: u32 = @min(img.bitdepth, 24);
         const ctx: PaletteCtx = .{ .pal = pal.data, .size = pal.w, .bit_depth = bit_depth };
@@ -641,7 +689,14 @@ fn invHSqueeze(arena: *Arena, ch: *Channel, res: *const Channel) Error!void {
         }
         if (ow & 1 == 1) o[ow - 1] = avg_row[ch.w - 1];
     }
-    ch.* = .{ .w = ow, .h = ch.h, .hshift = ch.hshift - 1, .vshift = ch.vshift, .data = out };
+    ch.* = .{
+        .w = ow,
+        .h = ch.h,
+        .hshift = ch.hshift - 1,
+        .vshift = ch.vshift,
+        .data = out,
+        .ring = 0,
+    };
 }
 
 fn invVSqueeze(arena: *Arena, ch: *Channel, res: *const Channel) Error!void {
@@ -671,7 +726,14 @@ fn invVSqueeze(arena: *Arena, ch: *Channel, res: *const Channel) Error!void {
         }
     }
     if (oh & 1 == 1) @memcpy(out[(oh - 1) * w ..][0..w], ch.row(ch.h - 1));
-    ch.* = .{ .w = w, .h = oh, .hshift = ch.hshift, .vshift = ch.vshift - 1, .data = out };
+    ch.* = .{
+        .w = w,
+        .h = oh,
+        .hshift = ch.hshift,
+        .vshift = ch.vshift - 1,
+        .data = out,
+        .ring = 0,
+    };
 }
 
 fn smoothTendency(b: i64, a: i64, n: i64) i64 {
@@ -738,6 +800,8 @@ pub fn readTree(br: *BitReader, arena: *Arena, limit_in: usize) Error!Tree {
             .property = @intCast(prop1 - 1),
             .value = split,
             .child = @intCast(n + to_decode + 1),
+            .predictor = .zero,
+            .multiplier = 1,
         };
         to_decode += 2;
         n += 1;
@@ -805,6 +869,8 @@ fn validateTree(arena: *Arena, nodes: []const Node) Error!void {
 
 // Streams.
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const StreamOptions = struct {
     /// Decode only channels up to this size (after the meta channels).
     max_chan_size: u32 = 0xFF_FFFF,
@@ -967,8 +1033,8 @@ pub const Wp = struct {
     w: usize,
     pred_err: [4][]u32,
     err: []i32,
-    prediction: [4]i64 = undefined,
-    pred: i64 = 0,
+    prediction: [4]i64,
+    pred: i64,
 
     const divlookup = blk: {
         var t: [64]u32 = undefined;
@@ -977,7 +1043,14 @@ pub const Wp = struct {
     };
 
     pub fn init(arena: *Arena, hdr: WpHeader, w: usize) Error!Wp {
-        var s: Wp = .{ .hdr = hdr, .w = w, .pred_err = undefined, .err = try arena.alloc(i32, (w + 2) * 2) };
+        var s: Wp = .{
+            .hdr = hdr,
+            .w = w,
+            .pred_err = undefined,
+            .err = try arena.alloc(i32, (w + 2) * 2),
+            .prediction = undefined,
+            .pred = 0,
+        };
         vfill(i32, s.err, 0);
         for (&s.pred_err) |*p| {
             p.* = try arena.alloc(u32, (w + 2) * 2);
@@ -1557,10 +1630,26 @@ test "a one-channel palette with no stored colors" {
     var arena: Arena = .init(&mem);
     var img: Image = try .init(&arena, 2, 3, 1, 8);
     img.nb_meta = 1;
-    img.buf[0] = .{ .w = 0, .h = 1, .data = &.{} };
+    img.buf[0] = .{
+        .w = 0,
+        .h = 1,
+        .data = &.{},
+        .hshift = 0,
+        .vshift = 0,
+        .ring = 0,
+    };
     var indices = [_]i32{ -5, 0, 7 };
     img.buf[1].data = &indices;
-    try img.invPalette(&arena, &.{ .kind = .palette, .num_c = 1 });
+    try img.invPalette(&arena, &.{
+        .kind = .palette,
+        .num_c = 1,
+        .begin_c = 0,
+        .rct_type = 0,
+        .nb_colors = 0,
+        .nb_deltas = 0,
+        .predictor = 0,
+        .squeezes = &.{},
+    });
     try testing.expectEqual(1, img.len);
     try testing.expectEqualSlices(i32, &.{ 0, 0, 0 }, img.buf[0].data);
 }
@@ -1575,17 +1664,35 @@ test "a flattened tree reaches the leaves the tree does" {
     for (0..300) |_| {
         var nodes: [255]Node = undefined;
         var depth: [255]u8 = undefined;
-        nodes[0] = .{ .property = -1 };
+        nodes[0] = .{
+            .property = -1,
+            .predictor = .zero,
+            .value = 0,
+            .child = 0,
+            .multiplier = 1,
+        };
         depth[0] = 0;
         var n: u32 = 1;
         var i: u32 = 0;
         while (i < n) : (i += 1) {
             if (n + 2 > nodes.len or depth[i] > 9 or rand.uintLessThan(u8, 4) == 0) {
-                nodes[i] = .{ .property = -1, .child = i };
+                nodes[i] = .{
+                    .property = -1,
+                    .child = i,
+                    .predictor = .zero,
+                    .value = 0,
+                    .multiplier = 1,
+                };
                 continue;
             }
             const prop = rand.intRangeAtMost(i16, 0, 17);
-            nodes[i] = .{ .property = prop, .value = rand.intRangeAtMost(i32, -4, 4), .child = n };
+            nodes[i] = .{
+                .property = prop,
+                .value = rand.intRangeAtMost(i32, -4, 4),
+                .child = n,
+                .predictor = .zero,
+                .multiplier = 1,
+            };
             for (0..2) |_| {
                 depth[n] = depth[i] + 1;
                 n += 1;

@@ -115,56 +115,56 @@ pub const Decoded = struct {
     num_color: u32,
     /// A VarDCT frame's color channels, as floats ready for output, rows
     /// of `color_stride`.
-    color: ?[3][]f32 = null,
-    color_stride: usize = 0,
+    color: ?[3][]f32,
+    color_stride: usize,
     /// The extra channels as floats, when they are not in `img`
     /// (upsampled): planes of `w` by `h`.
-    ec: ?[]const []f32 = null,
+    ec: ?[]const []f32,
     /// The frame's size: after upsampling.
     w: u32,
     h: u32,
     /// Whether the frame's rows went to the `BandSink` instead.
-    streamed: bool = false,
+    streamed: bool,
 };
 
 pub const Context = struct {
     image: *const headers.ImageHeader,
     fh: *const headers.FrameHeader,
     d: headers.Dims,
-    tree: ?modular.Tree = null,
-    full: modular.Image = undefined,
-    num_color: u32 = 0,
-    got_global: bool = false,
-    done: []bool = &.{},
-    vd: ?*vardct.Shared = null,
-    lf_quant: [3]f32 = quant.default_dc_quant,
-    lf_done: usize = 0,
-    got_hf_global: bool = false,
-    noise: ?noise.Params = null,
-    patches: ?patches.Dictionary = null,
-    splines: ?splines.Splines = null,
+    tree: ?modular.Tree,
+    full: modular.Image,
+    num_color: u32,
+    got_global: bool,
+    done: []bool,
+    vd: ?*vardct.Shared,
+    lf_quant: [3]f32,
+    lf_done: usize,
+    got_hf_global: bool,
+    noise: ?noise.Params,
+    patches: ?patches.Dictionary,
+    splines: ?splines.Splines,
     /// A streamed frame's splines, readied to draw on each band, or the
     /// error readying them found, which the frame returns where it would
     /// have drawn them whole.
-    drawn_splines: ?splines.Prepared = null,
-    splines_err: ?Error = null,
+    drawn_splines: ?splines.Prepared,
+    splines_err: ?Error,
     refs: *const [4]?PatchSource,
     /// The frame counts that seed the noise (`noise.Frame`).
     counts: [2]u32,
     lf_in: ?LfImage,
-    sink: ?vardct.CoeffSink = null,
+    sink: ?vardct.CoeffSink,
     /// Where finished group rows go, when the frame streams.
-    band: ?BandSink = null,
+    band: ?BandSink,
     /// The group rows whose groups are all in, and the bands written.
-    rows_in: usize = 0,
-    bands_out: usize = 0,
+    rows_in: usize,
+    bands_out: usize,
     /// A band's rows with their filter margins, and EPF's sigmas.
-    window: [3][]f32 = undefined,
-    sigmas: []f32 = &.{},
+    window: [3][]f32,
+    sigmas: []f32,
     /// The rows of each subsampled channel upsampled across in the ring.
-    chroma_done: [3]usize = @splat(0),
+    chroma_done: [3]usize,
     /// The noise of a streamed frame, when it adds any.
-    noise_stream: ?noise.Stream = null,
+    noise_stream: ?noise.Stream,
 };
 
 /// A streamed frame's finished rows: `rows` rows from row `y0`, after
@@ -179,11 +179,11 @@ pub const Context = struct {
 /// changed.
 pub const Band = struct {
     planes: ?[3][]f32,
-    stride: usize = 0,
-    transformed: bool = false,
+    stride: usize,
+    transformed: bool,
     extra: *const modular.Image,
     extra_y: usize,
-    ec: ?[]const []f32 = null,
+    ec: ?[]const []f32,
     y0: usize,
     rows: usize,
 };
@@ -276,6 +276,27 @@ pub fn decode(
         .refs = refs,
         .lf_in = lf_in,
         .sink = sink,
+        .tree = null,
+        .full = undefined,
+        .num_color = 0,
+        .got_global = false,
+        .done = &.{},
+        .vd = null,
+        .lf_quant = quant.default_dc_quant,
+        .lf_done = 0,
+        .got_hf_global = false,
+        .noise = null,
+        .patches = null,
+        .splines = null,
+        .drawn_splines = null,
+        .splines_err = null,
+        .band = null,
+        .rows_in = 0,
+        .bands_out = 0,
+        .window = undefined,
+        .sigmas = &.{},
+        .chroma_done = @splat(0),
+        .noise_stream = null,
     };
     if (band != null and toc.sizes.len > 1 and streams(image, fh, toc.permuted())) ctx.band = band;
     ctx.done = try arena.alloc(bool, toc.sizes.len);
@@ -311,7 +332,16 @@ pub fn decode(
     if (ctx.band != null) {
         if (ctx.bands_out != ctx.d.ysize_groups) return error.BadImage;
         if (ctx.splines_err) |e| return e;
-        return .{ .img = ctx.full, .num_color = ctx.num_color, .w = ctx.d.width, .h = ctx.d.height, .streamed = true };
+        return .{
+            .img = ctx.full,
+            .num_color = ctx.num_color,
+            .w = ctx.d.width,
+            .h = ctx.d.height,
+            .streamed = true,
+            .color = null,
+            .color_stride = 0,
+            .ec = null,
+        };
     }
     try ctx.full.undoTransforms(arena);
     // The channels must be back to the frame's layout.
@@ -333,6 +363,10 @@ pub fn decode(
         .num_color = ctx.num_color,
         .w = ctx.d.width,
         .h = ctx.d.height,
+        .color = null,
+        .color_stride = 0,
+        .ec = null,
+        .streamed = false,
     };
     return toPlanes(arena, &ctx);
 }
@@ -497,6 +531,7 @@ fn toPlanes(arena: *Arena, ctx: *Context) Error!Decoded {
         .ec = ec,
         .w = @intCast(dw),
         .h = @intCast(dh),
+        .streamed = false,
     };
 }
 
@@ -650,7 +685,14 @@ fn group(
     var k: usize = 0;
     for (full.channels()[begin..]) |*c| {
         const r = try groupRect(c, rect, min_shift, max_shift) orelse continue;
-        sub.buf[k] = .{ .w = @intCast(r.w), .h = @intCast(r.h), .hshift = c.hshift, .vshift = c.vshift };
+        sub.buf[k] = .{
+            .w = @intCast(r.w),
+            .h = @intCast(r.h),
+            .hshift = c.hshift,
+            .vshift = c.vshift,
+            .data = &.{},
+            .ring = 0,
+        };
         k += 1;
     }
     try modular.decodeStream(br, arena, &sub, stream_id, .{ .global = if (ctx.tree) |*t| t else null });
@@ -719,7 +761,16 @@ fn groupIn(arena: *Arena, ctx: *Context, g: usize) Error!void {
         defer arena.release(m);
         const b = try bandChannels(arena, ctx, y0, rows, false);
         const sink = ctx.band.?;
-        sink.write(sink.ctx, &.{ .planes = null, .extra = &b.img, .extra_y = b.y, .y0 = y0, .rows = rows });
+        sink.write(sink.ctx, &.{
+            .planes = null,
+            .extra = &b.img,
+            .extra_y = b.y,
+            .y0 = y0,
+            .rows = rows,
+            .stride = 0,
+            .transformed = false,
+            .ec = null,
+        });
         ctx.bands_out += 1;
         return;
     }
@@ -856,6 +907,7 @@ fn emitBand(arena: *Arena, ctx: *Context, k: usize) Error!void {
             .ec = ecf,
             .y0 = y0,
             .rows = y1 - y0,
+            .transformed = false,
         };
         if (ctx.noise_stream) |*ns| ns.band(&ctx.noise.?, at, stride, y0, y1, vd.base_x, vd.base_b);
         sink.write(sink.ctx, &out);
@@ -1019,7 +1071,7 @@ pub fn intToFloat(v: i32, bits: u32, exp_bits: u32) f32 {
 }
 
 test "bracket" {
-    const one: headers.Passes = .{};
+    const one: headers.Passes = .empty;
     try testing.expectEqual([2]i32{ 0, 2 }, bracket(&one, 0));
 }
 

@@ -128,13 +128,13 @@ pub fn baseOfAll(formats: anytype) PixelFormat {
 /// open-addressed hash table, with the entries whose alpha is below 255
 /// first once `sort` has run.
 pub const Palette = struct {
-    colors: [256][4]u8 = undefined,
-    len: u16 = 0,
+    colors: [256][4]u8,
+    len: u16,
     /// The entries before this one are not opaque: tRNS's length.
-    trns_len: u16 = 0,
+    trns_len: u16,
     /// Color + (1 << 32) (0 for empty), and its index.
-    keys: [512]u64 = @splat(0),
-    slots: [512]u8 = undefined,
+    keys: [512]u64,
+    slots: [512]u8,
 
     fn slot(key: u64) u9 {
         return @truncate((@as(u32, @truncate(key)) *% 0x9e3779b1) >> 23);
@@ -191,36 +191,45 @@ pub const Palette = struct {
             s.* = moved[s.*];
         };
     }
+
+    /// The all-default value: nothing set.
+    pub const empty: Palette = .{
+        .colors = undefined,
+        .len = 0,
+        .trns_len = 0,
+        .keys = @splat(0),
+        .slots = undefined,
+    };
 };
 
 /// The survey's state: which reductions still hold.
 pub const Survey = struct {
     base: PixelFormat,
     /// Every alpha is the maximum.
-    opaque_: bool = true,
+    opaque_: bool,
     /// Every alpha is 0 or the maximum.
-    binary: bool = true,
+    binary: bool,
     /// The transparent pixels so far share one color (`key`, base RGB).
-    key_ok: bool = true,
-    key: ?[3]u16 = null,
+    key_ok: bool,
+    key: ?[3]u16,
     /// Every pixel is gray.
     gray: bool,
     /// Every 16-bit sample is a byte repeated.
     narrow: bool,
     /// Every gray sample (8-bit, after narrowing) is on the 4-, 2-, and
     /// 1-bit grids.
-    grid4: bool = true,
-    grid2: bool = true,
-    grid1: bool = true,
+    grid4: bool,
+    grid2: bool,
+    grid1: bool,
     /// At most `cap` colors so far, all in `palette`.
-    palette_ok: bool = true,
+    palette_ok: bool,
     cap: u16,
     palette: *Palette,
     /// The pixels surveyed.
-    pixel_count: u64 = 0,
+    pixel_count: u64,
 
     pub fn init(base: PixelFormat, float: bool, palette: *Palette) Survey {
-        palette.* = .{};
+        palette.* = .empty;
         const wide = base.sample() == .u16;
         return .{
             .base = base,
@@ -229,6 +238,15 @@ pub const Survey = struct {
             // A palette of gray without alpha wins only below 8 bits.
             .cap = if (base.isGray() and !base.hasAlpha()) 16 else 256,
             .palette = palette,
+            .opaque_ = true,
+            .binary = true,
+            .key_ok = true,
+            .key = null,
+            .grid4 = true,
+            .grid2 = true,
+            .grid1 = true,
+            .palette_ok = true,
+            .pixel_count = 0,
         };
     }
 

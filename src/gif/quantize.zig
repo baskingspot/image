@@ -33,8 +33,14 @@ const assert = std.debug.assert;
 pub const Method = enum { wu, median_cut, octree };
 
 pub const Palette = struct {
-    colors: [256][3]u8 = undefined,
-    len: u16 = 0,
+    colors: [256][3]u8,
+    len: u16,
+
+    /// The all-default value: nothing set.
+    pub const empty: Palette = .{
+        .colors = undefined,
+        .len = 0,
+    };
 };
 
 /// The cumulative tables' side: 32 cells per channel and a zero plane.
@@ -675,7 +681,7 @@ const dead_zone = 1;
 pub const Ditherer = struct {
     cur: [][4]i16,
     next: [][4]i16,
-    y: u32 = 0,
+    y: u32,
 
     const V = @Vector(4, i32);
 
@@ -688,7 +694,11 @@ pub const Ditherer = struct {
     pub fn init(errors: [][4]i16, width: u32) Ditherer {
         const n = @as(usize, width) + 2;
         vfill(u8, std.mem.sliceAsBytes(errors[0 .. 2 * n]), 0);
-        return .{ .cur = errors[0..n], .next = errors[n .. 2 * n] };
+        return .{
+            .cur = errors[0..n],
+            .next = errors[n .. 2 * n],
+            .y = 0,
+        };
     }
 
     /// Maps one row: `rgba` is the row's pixels, `clear[x]` says whether
@@ -753,7 +763,7 @@ test "each method keeps a few colors exactly and fits many into the palette" {
         h.clear();
         const four = [_][3]u8{ .{ 0, 0, 0 }, .{ 255, 0, 0 }, .{ 10, 200, 30 }, .{ 255, 255, 255 } };
         for (four, 0..) |c, i| for (0..i + 1) |_| h.add(c[0], c[1], c[2]);
-        var p: Palette = .{};
+        var p: Palette = .empty;
         h.palette(method, 16, 0, 10, &p);
         try testing.expectEqual(4, p.len);
         for (four) |c| {
@@ -789,8 +799,8 @@ test "Wu's narrow table gives the palette its wide one does" {
         }
         b.* = a.*;
         for ([_]u16{ 16, 255, 256 }) |max| {
-            var narrow: Palette = .{};
-            var wide: Palette = .{};
+            var narrow: Palette = .empty;
+            var wide: Palette = .empty;
             const keep = try gpa.create(Work);
             defer gpa.destroy(keep);
             keep.* = a.*;
@@ -808,7 +818,10 @@ test "Lookup finds the nearest entry to the cell's center" {
     const gpa = testing.allocator;
     const l = try gpa.create(Lookup);
     defer gpa.destroy(l);
-    var p: Palette = .{ .len = 3 };
+    var p: Palette = .{
+        .len = 3,
+        .colors = undefined,
+    };
     p.colors[0] = .{ 0, 0, 0 };
     p.colors[1] = .{ 100, 100, 100 };
     p.colors[2] = .{ 255, 0, 0 };
@@ -856,7 +869,10 @@ test "dithering never reaches a far color, however long the error builds up" {
     // Flat gray 100 against black, gray 120, and white: unbounded error
     // diffusion keeps the mean by mixing in black dots; bounded, every
     // pixel stays gray.
-    var p: Palette = .{ .len = 3 };
+    var p: Palette = .{
+        .len = 3,
+        .colors = undefined,
+    };
     p.colors[0] = .{ 0, 0, 0 };
     p.colors[1] = .{ 120, 120, 120 };
     p.colors[2] = .{ 255, 255, 255 };
@@ -879,7 +895,10 @@ test "an area within a unit of a palette color dithers to that color alone" {
     defer gpa.destroy(l);
     // Flat gray 101 between grays 100 and 102: diffusing the unit of error
     // each pixel leaves would mix the two; within the dead zone, it is one.
-    var p: Palette = .{ .len = 3 };
+    var p: Palette = .{
+        .len = 3,
+        .colors = undefined,
+    };
     p.colors[0] = .{ 100, 100, 100 };
     p.colors[1] = .{ 102, 102, 102 };
     p.colors[2] = .{ 255, 255, 255 };

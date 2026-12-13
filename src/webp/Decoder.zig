@@ -34,6 +34,7 @@ const yuv = @import("yuv.zig");
 
 const Decoder = @This();
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,
@@ -74,30 +75,30 @@ reader: *Io.Reader,
 options: Options,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-state: State = .start,
+state: State,
 /// Bytes consumed from `reader`: where blobs start.
-pos: u64 = 0,
+pos: u64,
 /// Bytes of the RIFF payload not yet consumed.
-riff_left: u64 = 0,
-width: u32 = 0,
-height: u32 = 0,
+riff_left: u64,
+width: u32,
+height: u32,
 /// The lossless header's hint that some alpha is not 255, or for a lossy
 /// image, an ALPH chunk.
-alpha_hint: bool = false,
-lossy: bool = false,
+alpha_hint: bool,
+lossy: bool,
 /// A lossy image's frame header, once read.
 frame: ?vp8.FrameHeader = null,
 /// An ALPH chunk whose header `decodeConfig` stopped at.
 alph: ?Chunk = null,
 /// Bytes of the image chunk after its header, and its padding byte.
-image_left: u64 = 0,
-image_pad: u64 = 0,
-metadata: decode.Metadata = .{},
+image_left: u64,
+image_pad: u64,
+metadata: decode.Metadata,
 /// ICCP, EXIF, and XMP chunks after the image or between frames, the first
 /// of each kind where none came before it.
-late: decode.Metadata = .{},
-seen: packed struct { icc: bool = false, exif: bool = false, xmp: bool = false } = .{},
-work_len: usize = 0,
+late: decode.Metadata,
+seen: packed struct { icc: bool = false, exif: bool = false, xmp: bool = false },
+work_len: usize,
 /// An animation's state, when the VP8X chunk announces one; `width` and
 /// `height` are then the canvas's.
 anim: ?Anim = null,
@@ -151,7 +152,23 @@ const tags = struct {
 /// `decodeConfig` or `decodeFrame`, and stops at the end of the RIFF
 /// payload.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{
+        .reader = reader,
+        .options = options,
+        .state = .start,
+        .pos = 0,
+        .riff_left = 0,
+        .width = 0,
+        .height = 0,
+        .alpha_hint = false,
+        .lossy = false,
+        .image_left = 0,
+        .image_pad = 0,
+        .metadata = .empty,
+        .late = .empty,
+        .seen = .{},
+        .work_len = 0,
+    };
 }
 
 /// Reads the chunks before the image and the bitstream's header, or a
@@ -174,6 +191,8 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .work_len = d.work_len,
         .background = a.background,
         .metadata = d.metadata,
+        .frame_count = null,
+        .is_opaque = false,
     };
     return .{
         .width = d.width,
@@ -183,6 +202,8 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .work_len = d.work_len,
         .is_opaque = !d.alpha_hint,
         .metadata = d.metadata,
+        .loop_count = null,
+        .background = null,
     };
 }
 
@@ -211,7 +232,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     const is_opaque = !d.alpha_hint;
     d.image(dst, work) catch |e| return d.fail(e);
     d.state = .done;
-    return .{ .width = d.width, .height = d.height, .is_opaque = is_opaque };
+    return .{
+        .width = d.width,
+        .height = d.height,
+        .is_opaque = is_opaque,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 /// Sets in `config` the metadata the chunks after the image or the frames
@@ -234,7 +265,17 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
     if (d.err) |e| return e;
     if (d.state == .done) return null;
     _ = try d.decodeConfig();
-    if (d.anim == null) return .{ .width = d.width, .height = d.height, .is_opaque = !d.alpha_hint };
+    if (d.anim == null) return .{
+        .width = d.width,
+        .height = d.height,
+        .is_opaque = !d.alpha_hint,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
     if (d.pending == null) d.pending = d.nextHead() catch |e| return d.fail(e);
     return if (d.pending) |p| p.frame else null;
 }
@@ -439,7 +480,12 @@ fn blob(d: *Decoder, c: Chunk, before_image: bool) Error!void {
         tags.exif => .exif,
         else => .xmp,
     };
-    const b: decode.Blob = .{ .kind = kind, .offset = d.pos, .len = c.size };
+    const b: decode.Blob = .{
+        .kind = kind,
+        .offset = d.pos,
+        .len = c.size,
+        .encoding = .raw,
+    };
     var prefix: [4096]u8 = undefined;
     var done: u64 = 0;
     while (done < c.size) {
@@ -1128,9 +1174,34 @@ test "an extended lossless file: metadata, pixels, and truncation" {
     // The XMP chunk after the image is in the final config.
     try testing.expectEqual(decode.Metadata{
         .orientation = .right_top,
-        .icc = .{ .kind = .icc, .offset = icc_at, .len = 5 },
-        .exif = .{ .kind = .exif, .offset = exif_at, .len = exif_body.len },
-        .xmp = .{ .kind = .xmp, .offset = xmp_at, .len = 4 },
+        .icc = .{
+            .kind = .icc,
+            .offset = icc_at,
+            .len = 5,
+            .encoding = .raw,
+        },
+        .exif = .{
+            .kind = .exif,
+            .offset = exif_at,
+            .len = exif_body.len,
+            .encoding = .raw,
+        },
+        .xmp = .{
+            .kind = .xmp,
+            .offset = xmp_at,
+            .len = 4,
+            .encoding = .raw,
+        },
+        .transfer = null,
+        .gamma = null,
+        .primaries = null,
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .density = null,
     }, config.metadata);
     var want: [3 * 2 * 4]u8 = undefined;
     for (test_greens, 0..) |g, i| want[i * 4 ..][0..4].* = .{ 0x40, g, 0x80, 0xff };
@@ -1259,7 +1330,17 @@ test "an animation: regions, blending, and the previous frame's disposal" {
 
     // The first frame clears the rest of the canvas.
     const f0 = (try d.decodeFrame(dst, work)).?;
-    try testing.expectEqual(decode.Frame{ .width = 3, .height = 2, .duration = 50 * 705_600, .is_opaque = true }, f0);
+    try testing.expectEqual(decode.Frame{
+        .width = 3,
+        .height = 2,
+        .duration = 50 * 705_600,
+        .is_opaque = true,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .disposal = .none,
+        .blend = .src,
+    }, f0);
     @memset(&want, 0);
     for (0..2) |y| for (0..3) |x| {
         want[(y * 6 + x) * 4 ..][0..4].* = .{ 0x40, greens[y * 3 + x], 0x80, 0xff };
@@ -1282,6 +1363,8 @@ test "an animation: regions, blending, and the previous frame's disposal" {
         .duration = 50 * 705_600,
         .disposal = .background,
         .blend = .src_over,
+        .y = 0,
+        .is_opaque = false,
     }, f1);
     for (0..2) |y| {
         want[(y * 6 + 2) * 4 ..][0..4].* = .{ 63, 104, 127, 0xff };
@@ -1301,6 +1384,10 @@ test "an animation: regions, blending, and the previous frame's disposal" {
         .height = 2,
         .duration = 50 * 705_600,
         .blend = .src_over,
+        .x = 0,
+        .y = 0,
+        .disposal = .none,
+        .is_opaque = false,
     }, f2);
     for (0..2) |y| {
         for (0..2) |x| want[(y * 6 + x) * 4 ..][0..4].* = .{ 63, greens[y * 3 + x] - 1, 127, 0xff };

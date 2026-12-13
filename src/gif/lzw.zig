@@ -77,14 +77,14 @@ pub const Decoder = struct {
     width: u4,
     /// The code before this one and its entry, with `prev_meta` 0 after a
     /// clear.
-    prev: u16 = 0,
-    prev_tail: u64 = 0,
-    prev_meta: u32 = 0,
+    prev: u16,
+    prev_tail: u64,
+    prev_meta: u32,
     /// Bits read but not yet used, lowest first. Bits above `nbits` may be
     /// set: they are the input's next bits, read ahead, so reading those
     /// bytes again sets them to what they are already.
-    acc: u64 = 0,
-    nbits: u7 = 0,
+    acc: u64,
+    nbits: u7,
 
     /// A decoder for literals of `min_bits` bits, 0 to 8. With 0, as Wuffs
     /// and giflib read it, the clear code is 1, the end code 2, and codes
@@ -97,7 +97,17 @@ pub const Decoder = struct {
             table.tail[i] = i;
             table.meta[i] = 1 << 16;
         }
-        return .{ .table = table, .clear = clear, .next = clear + 2, .width = min_bits + 1 };
+        return .{
+            .table = table,
+            .clear = clear,
+            .next = clear + 2,
+            .width = min_bits + 1,
+            .prev = 0,
+            .prev_tail = 0,
+            .prev_meta = 0,
+            .acc = 0,
+            .nbits = 0,
+        };
     }
 
     /// Decodes codes from `in[in_pos..]`, writing their strings from

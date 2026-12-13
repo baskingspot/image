@@ -57,20 +57,20 @@ pub const Decoder = struct {
     tail: *[table_len][block]u8,
     stash: *[table_len]u8,
     /// The unread part of the stash.
-    stash_at: u16 = 0,
-    stash_end: u16 = 0,
-    bits: u64 = 0,
-    nbits: u7 = 0,
-    width: u4 = 9,
-    next: u16 = first_free,
-    prev: u16 = none,
+    stash_at: u16,
+    stash_end: u16,
+    bits: u64,
+    nbits: u7,
+    width: u4,
+    next: u16,
+    prev: u16,
     /// The first byte of the previous code's string.
-    prev_first: u8 = 0,
-    old: bool = false,
+    prev_first: u8,
+    old: bool,
     /// The style the caller has decided, or null to tell from the data.
     style: ?bool,
-    started: bool = false,
-    cleared: bool = false,
+    started: bool,
+    cleared: bool,
 
     /// A decoder of the stream `src`, with `work` of at least `work_len`
     /// bytes.
@@ -83,6 +83,17 @@ pub const Decoder = struct {
             .length = @ptrCast(@alignCast(work[2 * table_len .. 4 * table_len])),
             .tail = @ptrCast(work[4 * table_len ..][0 .. block * table_len]),
             .stash = work[(4 + block) * table_len ..][0..table_len],
+            .stash_at = 0,
+            .stash_end = 0,
+            .bits = 0,
+            .nbits = 0,
+            .width = 9,
+            .next = first_free,
+            .prev = none,
+            .prev_first = 0,
+            .old = false,
+            .started = false,
+            .cleared = false,
         };
         for (0..256) |c| {
             d.length[c] = 1;

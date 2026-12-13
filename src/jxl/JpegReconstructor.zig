@@ -127,7 +127,11 @@ fn makePlan(r: *JpegReconstructor) Error!Plan {
 
     try seeker.seek(seeker.context, p.jbrd.at);
     var bits: jbrd.Bits = .init(r.reader, p.jbrd.len);
-    var count: jbrd.Mem = .{ .counting = true };
+    var count: jbrd.Mem = .{
+        .counting = true,
+        .buf = &.{},
+        .used = 0,
+    };
     const j = try jbrd.read(&bits, &count);
     p.parsed_len = count.used;
     p.payload_len = std.math.cast(usize, j.payload_len) orelse return error.WorkTooLarge;
@@ -306,7 +310,11 @@ fn runPlan(r: *JpegReconstructor, writer: *Io.Writer, work: []u8) Error!void {
     r.reader.readSliceAll(raw) catch |e| return mapRead(e);
     var fixed: Io.Reader = .fixed(raw);
     var bits: jbrd.Bits = .init(&fixed, raw.len);
-    var mem: jbrd.Mem = .{ .buf = p.parsed.of(work) };
+    var mem: jbrd.Mem = .{
+        .buf = p.parsed.of(work),
+        .counting = false,
+        .used = 0,
+    };
     var j = try jbrd.read(&bits, &mem);
     const rest: usize = @intCast(bits.remaining());
     // The Brotli streams are all read before the coefficient pass, so the

@@ -52,6 +52,7 @@ const filter = @import("filter.zig");
 
 const Decoder = @This();
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,
@@ -90,41 +91,41 @@ reader: *Io.Reader,
 options: Options,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-state: State = .start,
+state: State,
 /// Bytes consumed from `reader`: where blobs start.
-pos: u64 = 0,
+pos: u64,
 /// The CRC register of the chunk being read, whether it is checked (only
 /// critical chunks' are), and the bytes of its data not yet read.
-crc: u32 = 0,
-check_crc: bool = false,
-left: u32 = 0,
+crc: u32,
+check_crc: bool,
+left: u32,
 ihdr: Ihdr = undefined,
 /// Straight RGBA with tRNS applied; opaque black past `palette_len`.
 palette: [256][4]u8 = undefined,
-palette_len: u16 = 0,
+palette_len: u16,
 /// tRNS for gray and truecolor: the transparent sample values, masked to
 /// the bit depth, or `no_key`, which no sample equals.
-key: [3]u32 = @splat(no_key),
-has_trns: bool = false,
-seen: Seen = .{},
-metadata: decode.Metadata = .{},
+key: [3]u32,
+has_trns: bool,
+seen: Seen,
+metadata: decode.Metadata,
 background: ?[4]u8 = null,
-work_len: usize = 0,
+work_len: usize,
 /// APNG: whether acTL came before IDAT, and its counts.
-animated: bool = false,
-num_frames: u32 = 0,
-num_plays: u32 = 0,
+animated: bool,
+num_frames: u32,
+num_plays: u32,
 /// The next sequence number fcTL and fdAT must carry.
-seq: u32 = 0,
+seq: u32,
 /// fcTL chunks read, and frames decoded.
-controls: u32 = 0,
-frames: u32 = 0,
+controls: u32,
+frames: u32,
 /// An fcTL read but not yet decoded, and one seen before IDAT, kept raw
 /// until IDAT shows whether acTL made the file animated.
 fctl: ?FrameControl = null,
 early_fctl: ?[26]u8 = null,
 /// Whether IDAT is the default image outside the animation, never decoded.
-skip_idat: bool = false,
+skip_idat: bool,
 /// The next frame, once `decodeFrameConfig` has read up to its first data
 /// chunk's header and before `decodeFrame` draws it.
 pending: ?Pending = null,
@@ -239,7 +240,28 @@ const window_len = @sizeOf(zlib.Reader.Buffer);
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`, and stops after IEND.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{
+        .reader = reader,
+        .options = options,
+        .state = .start,
+        .pos = 0,
+        .crc = 0,
+        .check_crc = false,
+        .left = 0,
+        .palette_len = 0,
+        .key = @splat(no_key),
+        .has_trns = false,
+        .seen = .{},
+        .metadata = .empty,
+        .work_len = 0,
+        .animated = false,
+        .num_frames = 0,
+        .num_plays = 0,
+        .seq = 0,
+        .controls = 0,
+        .frames = 0,
+        .skip_idat = false,
+    };
 }
 
 /// Reads the chunks before the first IDAT. The native format holds the
@@ -749,7 +771,12 @@ fn readIccp(d: *Decoder) Error!void {
 /// first 4 KiB, where IFD0 almost always lies.
 fn readExif(d: *Decoder) Error!void {
     if (d.seen.exif) return d.endChunk();
-    const blob: decode.Blob = .{ .kind = .exif, .offset = d.pos, .len = d.left };
+    const blob: decode.Blob = .{
+        .kind = .exif,
+        .offset = d.pos,
+        .len = d.left,
+        .encoding = .raw,
+    };
     var prefix: [4096]u8 = undefined;
     const n = @min(d.left, prefix.len);
     try d.passData(d.left, d.options.blob_sink, blob, 0, prefix[0..n]);
@@ -1901,7 +1928,17 @@ test "APNG frames: regions, blending, and the default image" {
             if (announce) try testing.expectEqual(first, next0.?);
             // The first frame's blend is src whatever fcTL says.
             const tenth = decode.flicks_per_second / 10;
-            try testing.expectEqual(decode.Frame{ .index = 0, .width = 4, .height = 3, .duration = tenth }, first);
+            try testing.expectEqual(decode.Frame{
+                .index = 0,
+                .width = 4,
+                .height = 3,
+                .duration = tenth,
+                .x = 0,
+                .y = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            }, first);
             const next1 = if (announce) try d.decodeFrameConfig() else null;
             const second = (try d.decodeFrame(dst, work)).?;
             if (announce) try testing.expectEqual(second, next1.?);
@@ -1915,6 +1952,7 @@ test "APNG frames: regions, blending, and the default image" {
                 .duration = tenth,
                 .disposal = .background,
                 .blend = .src_over,
+                .is_opaque = false,
             }, second);
             try testing.expectEqual(null, try d.decodeFrame(dst, work));
 
@@ -2029,7 +2067,22 @@ test "an eXIf after the image data reaches the final config, other late chunks d
     var r: Io.Reader = .fixed(t.bytes.items);
     var d: ImageDecoder = try .init(.png, &r, .{});
     const config = try d.decodeConfig();
-    try testing.expectEqual(decode.Metadata{}, config.metadata);
+    try testing.expectEqual(decode.Metadata{
+        .orientation = .top_left,
+        .transfer = null,
+        .gamma = null,
+        .primaries = null,
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .density = null,
+        .icc = null,
+        .exif = null,
+        .xmp = null,
+    }, config.metadata);
     const work = try a.alloc(u8, config.work_len);
     defer a.free(work);
     var out: [3]u8 = undefined;
@@ -2040,7 +2093,24 @@ test "an eXIf after the image data reaches the final config, other late chunks d
     const final = d.finalConfig().?;
     try testing.expectEqual(decode.Metadata{
         .orientation = .right_top,
-        .exif = .{ .kind = .exif, .offset = exif_at, .len = exif_body.len },
+        .exif = .{
+            .kind = .exif,
+            .offset = exif_at,
+            .len = exif_body.len,
+            .encoding = .raw,
+        },
+        .transfer = null,
+        .gamma = null,
+        .primaries = null,
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .density = null,
+        .icc = null,
+        .xmp = null,
     }, final.metadata);
     try testing.expectEqual(null, final.background);
 }
@@ -2077,6 +2147,11 @@ test "an APNG default image is the whole canvas whatever its fcTL's region" {
             .height = 3,
             .duration = decode.flicks_per_second / 10,
             .disposal = .background,
+            .index = 0,
+            .x = 0,
+            .y = 0,
+            .blend = .src,
+            .is_opaque = false,
         }, f);
         try testing.expectEqualSlices(u8, &px, &out);
     }
@@ -2175,7 +2250,19 @@ test "metadata and blobs, through a reader that trickles" {
         .primaries = .{ 3e-5, 4e-5, 5e-5, 6e-5, 7e-5, 8e-5, 1e-5, 2e-5 },
         .density = .{ .x = 2835, .y = 2834, .unit = .per_meter },
         .icc = .{ .kind = .icc, .offset = icc_at + 4, .len = 300, .encoding = .zlib },
-        .exif = .{ .kind = .exif, .offset = exif_at, .len = exif_body.len },
+        .exif = .{
+            .kind = .exif,
+            .offset = exif_at,
+            .len = exif_body.len,
+            .encoding = .raw,
+        },
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .xmp = null,
     }, config.metadata);
     try testing.expectEqual([4]u8{ 85, 85, 85, 255 }, config.background.?);
     try testing.expectEqualSlices(u8, &profile, sink.icc[0..300]);
@@ -2225,17 +2312,41 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .cicp = .{ .primaries = 9, .transfer = 16, .matrix = 0, .full_range = true },
                 .mastering_display = .{ .primaries = bt2100, .min_luminance = 0.0001, .max_luminance = 1000 },
                 .content_light_level = .{ .max_cll = 1000, .max_fall = 400 },
+                .orientation = .top_left,
+                .gamma = null,
+                .intensity_target = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
             },
         },
         // A matrix other than 0 or a range flag past 1 is ignored, and so
         // is any cICP after it: the first decides.
         .{
             .before = &(srgb_etc ++ [_]Named{ .{ "cICP", "\x09\x10\x01\x01" }, .{ "cICP", "\x09\x10\x00\x01" } }),
-            .want = .{ .transfer = .srgb, .gamma = 45455, .primaries = srgb_primaries },
+            .want = .{
+                .transfer = .srgb,
+                .gamma = 45455,
+                .primaries = srgb_primaries,
+                .orientation = .top_left,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
+            },
         },
         .{
             .before = &.{ .{ "cICP", "\x09\x10\x00\x02" }, .{ "cICP", "\x09\x10\x00\x01" } },
-            .want = .{},
+            .want = .empty,
         },
         // One of the wrong length does not count, so the next decides.
         .{
@@ -2248,13 +2359,39 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .transfer = .srgb,
                 .primaries = srgb_primaries,
                 .cicp = .{ .primaries = 1, .transfer = 13, .matrix = 0, .full_range = false },
+                .orientation = .top_left,
+                .gamma = null,
+                .intensity_target = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
             },
         },
         // Code points `Metadata` cannot name leave the fields null, even
         // beside sRGB, gAMA, and cHRM.
         .{
             .before = &(srgb_etc ++ [_]Named{.{ "cICP", "\x02\x07\x00\x01" }}),
-            .want = .{ .cicp = .{ .primaries = 2, .transfer = 7, .matrix = 0, .full_range = true } },
+            .want = .{
+                .cicp = .{ .primaries = 2, .transfer = 7, .matrix = 0, .full_range = true },
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
+            },
         },
         // BT.470 BG: gamma 2.8 is a power law, and Display P3 by HLG.
         .{
@@ -2263,6 +2400,17 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .gamma = 35714,
                 .primaries = .{ 0.64, 0.33, 0.29, 0.6, 0.15, 0.06, 0.3127, 0.329 },
                 .cicp = .{ .primaries = 5, .transfer = 5, .matrix = 0, .full_range = true },
+                .orientation = .top_left,
+                .transfer = null,
+                .intensity_target = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
             },
         },
         .{
@@ -2271,6 +2419,17 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .transfer = .hlg,
                 .primaries = .{ 0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329 },
                 .cicp = .{ .primaries = 12, .transfer = 18, .matrix = 0, .full_range = true },
+                .orientation = .top_left,
+                .gamma = null,
+                .intensity_target = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
             },
         },
         // Luminances past 2^31 - 1 and wrong lengths are ignored, and a
@@ -2283,7 +2442,7 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .{ "cLLI", "\x00\x00\x00\x01\x00\x00\x00\x01" },
                 .{ "cICP", "\x01\x01\x00" },
             },
-            .want = .{},
+            .want = .empty,
         },
         .{
             .before = &.{
@@ -2291,7 +2450,22 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .{ "cLLI", "\x00\x98\x96\x80\x00\x3d\x09\x00" },
                 .{ "cLLI", "\x00\x00\x00\x01\x00\x00\x00\x01" },
             },
-            .want = .{ .content_light_level = .{ .max_cll = 1000, .max_fall = 400 } },
+            .want = .{
+                .content_light_level = .{ .max_cll = 1000, .max_fall = 400 },
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
+            },
         },
         // After the image data, they are skipped.
         .{
@@ -2301,7 +2475,22 @@ test "cICP takes precedence over the other color chunks; mDCV and cLLI in nits" 
                 .{ "mDCV", mdcv },
                 .{ "cLLI", "\x00\x00\x00\x01\x00\x00\x00\x01" },
             },
-            .want = .{},
+            .want = .{
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
+            },
         },
     };
     for (cases) |c| {

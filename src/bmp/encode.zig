@@ -11,6 +11,8 @@ const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
 const EncodeError = @import("../encode.zig").Error;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: format defaults to the source's
+// ast-grep-ignore: public-struct-field-default -- options bag: format defaults to the source's
 pub const Options = struct {
     /// What the file stores.
     format: Format = .auto,

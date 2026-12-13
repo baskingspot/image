@@ -46,6 +46,8 @@ pub const Effort = enum {
     best,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: effort is the one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: effort is the one knob
 pub const EncodeOptions = struct {
     effort: Effort = .default,
 };
@@ -1096,6 +1098,11 @@ fn encodeImpl(
                 .num_pred = smp.num_pred,
                 .nprops = smp.nprops,
                 .cap = room,
+                .len = 0,
+                .seen = 0,
+                .stride = 1,
+                .phase = 0,
+                .random = 0,
             };
         }
         smp.stride = stride;
