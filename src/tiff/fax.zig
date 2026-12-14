@@ -156,13 +156,13 @@ pub const Decoder = struct {
     /// row above's.
     ref: []u32,
     cur: []u32,
-    bits: u64 = 0,
+    bits: u64,
     /// Valid bits at the top of `bits`.
-    nbits: u7 = 0,
-    eof: bool = false,
+    nbits: u7,
+    eof: bool,
     /// Group 3 data without EOLs, decoded as libtiff decodes it again
     /// after `error.NoEol`: rows follow each other with nothing between.
-    no_eol: bool = false,
+    no_eol: bool,
 
     pub fn init(src: *Io.Reader, kind: Kind, two_d: bool, width: u32, work: []u8) Decoder {
         const n = @as(usize, width) + 4;
@@ -171,7 +171,18 @@ pub const Decoder = struct {
         const ref = words[0..n];
         // The row above the first is white.
         @memset(ref[0..3], width);
-        return .{ .src = src, .kind = kind, .two_d = two_d, .width = width, .ref = ref, .cur = words[n .. 2 * n] };
+        return .{
+            .src = src,
+            .kind = kind,
+            .two_d = two_d,
+            .width = width,
+            .ref = ref,
+            .cur = words[n .. 2 * n],
+            .bits = 0,
+            .nbits = 0,
+            .eof = false,
+            .no_eol = false,
+        };
     }
 
     /// Reads the data again from the start of `src`, which the caller has

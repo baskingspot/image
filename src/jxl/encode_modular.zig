@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const ent = @import("encode_entropy.zig");
 const dec = @import("modular.zig");
@@ -30,10 +31,18 @@ pub const Predictor = dec.Predictor;
 /// `child`, false to `child + 1`. A leaf (property -1) has its predictor
 /// and its context, numbered in node order.
 pub const Node = struct {
-    property: i16 = -1,
-    predictor: Predictor = .gradient,
-    value: i32 = 0,
-    child: u32 = 0,
+    property: i16,
+    predictor: Predictor,
+    value: i32,
+    child: u32,
+
+    /// The all-default value: nothing set.
+    pub const empty: Node = .{
+        .property = -1,
+        .predictor = .gradient,
+        .value = 0,
+        .child = 0,
+    };
 };
 
 pub const Tree = struct {
@@ -197,7 +206,7 @@ pub const Wp = struct {
 
     pub fn init(mem: *Bump, w: usize) !dec.Wp {
         var arena: Arena = .init(try mem.alloc(u8, memory(w)));
-        return dec.Wp.init(&arena, .{}, w) catch unreachable;
+        return dec.Wp.init(&arena, .empty, w) catch unreachable;
     }
 };
 
@@ -264,7 +273,14 @@ pub fn tokenize(
     const nodes = tree.nodes;
     const p = plan(nodes, @intCast(chan), @bitCast(stream));
     const d = ch.data;
-    const c: dec.Channel = .{ .w = ch.w, .h = ch.h, .data = ch.data };
+    const c: dec.Channel = .{
+        .w = ch.w,
+        .h = ch.h,
+        .data = ch.data,
+        .hshift = 0,
+        .vshift = 0,
+        .ring = 0,
+    };
     var k: usize = 0;
     if (nodes[p.start].property < 0 and nodes[p.start].predictor != .weighted) {
         const leaf = nodes[p.start];
@@ -373,6 +389,8 @@ inline fn neighboursInside(d: []const i32, w: usize, x: usize, y: usize) Neighbo
 
 // Learning a tree.
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const LearnOptions = struct {
     /// The predictors a leaf may choose from.
     predictors: []const Predictor,
@@ -411,20 +429,20 @@ pub const Samples = struct {
     row_bytes: usize,
     bucket_bits: u4,
     token_bits: u4,
-    thr: ?*const Thresholds = null,
+    thr: ?*const Thresholds,
     num_pred: usize,
     /// Properties per sample: 16 and four per reference channel.
     nprops: usize,
     cap: usize,
-    len: usize = 0,
+    len: usize,
     /// Pixels seen, sampled or not.
-    seen: u64 = 0,
+    seen: u64,
     /// Take one pixel of every `stride`.
-    stride: u32 = 1,
-    phase: u32 = 0,
+    stride: u32,
+    phase: u32,
     /// When not 0, the state of a generator that picks the pixels instead,
     /// so that their positions do not repeat with the stride.
-    random: u32 = 0,
+    random: u32,
 
     /// For up to `cap` samples, `whole` of them with whole properties,
     /// learned with `options`, in packed rows or not.
@@ -445,6 +463,12 @@ pub const Samples = struct {
             .num_pred = options.predictors.len,
             .nprops = nprops,
             .cap = cap,
+            .thr = null,
+            .len = 0,
+            .seen = 0,
+            .stride = 1,
+            .phase = 0,
+            .random = 0,
         };
     }
 
@@ -503,7 +527,7 @@ const packed_token_bits = 6;
 /// Packs `n` fields of `b`, `bits` wide each, into `out` from the low bits
 /// up.
 inline fn packFields(comptime bits: u4, comptime n: usize, b: *const [max_props]u8, out: []u8) void {
-    comptime std.debug.assert(n <= max_props);
+    comptime assert(n <= max_props);
     var acc: u64 = 0;
     comptime var nbits: u32 = 0;
     comptime var at: usize = 0;
@@ -558,12 +582,12 @@ inline fn getBits(comptime bits: u4, buf: []const u8, bit: usize) u32 {
 
 /// Each property's thresholds, which divide its values into buckets.
 pub const Thresholds = struct {
-    count: [max_props]u32 = @splat(0),
+    count: [max_props]u32,
     /// Ascending, then padded with the largest value, so that a value's
     /// bucket is how many lie below it.
-    values: [max_props][max_buckets - 1]i32 = @splat(@splat(std.math.maxInt(i32))),
+    values: [max_props][max_buckets - 1]i32,
     /// The lanes worth comparing: 16, 32, or 64.
-    lanes: u32 = 16,
+    lanes: u32,
 
     fn bucketsOf(t: *const Thresholds, props: []const i32, out: []u8) void {
         switch (t.lanes) {
@@ -586,7 +610,7 @@ pub const Thresholds = struct {
     /// Chooses thresholds from an even share of `m` of `s`'s whole
     /// properties.
     pub fn choose(s: *const Samples, m_max: usize, options: *const LearnOptions) Thresholds {
-        var t: Thresholds = .{};
+        var t: Thresholds = .empty;
         const max_thr: usize = @min(options.max_thresholds, max_buckets - 1);
         t.lanes = if (max_thr <= 16) 16 else if (max_thr <= 32) 32 else 64;
         const n = s.len;
@@ -648,6 +672,13 @@ pub const Thresholds = struct {
         }
         return t;
     }
+
+    /// The all-default value: nothing set.
+    pub const empty: Thresholds = .{
+        .count = @splat(0),
+        .values = @splat(@splat(std.math.maxInt(i32))),
+        .lanes = 16,
+    };
 };
 
 /// Adds the pixels of rows `y0` to `y1` of channel `ch` to `s`, one in
@@ -668,7 +699,14 @@ pub fn sample(
     const w: usize = ch.w;
     if (w == 0 or y1 <= y0) return;
     const d = ch.data;
-    const c: dec.Channel = .{ .w = ch.w, .h = ch.h, .data = ch.data };
+    const c: dec.Channel = .{
+        .w = ch.w,
+        .h = ch.h,
+        .data = ch.data,
+        .hshift = 0,
+        .vshift = 0,
+        .ring = 0,
+    };
     var uses_wp = options.wp_prop;
     for (options.predictors) |pr| uses_wp = uses_wp or pr == .weighted;
     const m = mem.mark();
@@ -799,7 +837,12 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
     const nprops = s.nprops;
     const scale: f32 = if (n == 0) 1 else @as(f32, @floatFromInt(s.seen)) / @as(f32, @floatFromInt(n));
     if (n == 0) {
-        nodes_out[0] = .{ .predictor = options.predictors[0] };
+        nodes_out[0] = .{
+            .predictor = options.predictors[0],
+            .property = -1,
+            .value = 0,
+            .child = 0,
+        };
         var t: Tree = .{ .nodes = nodes_out[0..1], .num_leaves = 1 };
         t.numberLeaves();
         return t;
@@ -811,7 +854,7 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
     var extra: [learn_tokens]f32 = undefined;
     for (&extra, 0..) |*e, t| e.* = extraBits(config, @intCast(t));
     // A node judges at most `split_samples` samples, so u16 counts hold.
-    std.debug.assert(options.split_samples <= std.math.maxInt(u16));
+    assert(options.split_samples <= std.math.maxInt(u16));
     const counts = try mem.alloc(u16, nprops * bucketsMax(&options) * judgedMax(&options) * learn_tokens);
     const bucket_n = try mem.alloc(u32, nprops * bucketsMax(&options));
     @memset(bucket_n, 0);
@@ -823,7 +866,7 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
     const max_nodes = 2 * @as(usize, options.max_leaves) - 1;
     const nodes = nodes_out[0..@min(nodes_out.len, max_nodes)];
     const ranges = try mem.alloc(Range, nodes.len);
-    nodes[0] = .{};
+    nodes[0] = .empty;
     ranges[0] = .{ .begin = 0, .end = @intCast(n) };
     var num_nodes: usize = 1;
     var leaves: usize = 1;
@@ -853,7 +896,12 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
         }
         leaf_cost = pcost[sel[0]];
         const ns = judgedMax(&options);
-        nodes[cur] = .{ .predictor = options.predictors[sel[0]] };
+        nodes[cur] = .{
+            .predictor = options.predictors[sel[0]],
+            .property = -1,
+            .value = 0,
+            .child = 0,
+        };
         if (leaves >= options.max_leaves or num_nodes + 2 > nodes.len or items_len < 2) continue;
         // No split saves more than the whole node costs.
         if (leaf_cost * scale <= options.split_cost) continue;
@@ -1038,9 +1086,10 @@ fn learnRows(comptime bb: u4, mem: *Bump, s: *const Samples, options: LearnOptio
             .property = @intCast(best_p),
             .value = thr.values[best_p][best_j],
             .child = @intCast(num_nodes),
+            .predictor = .gradient,
         };
-        nodes[num_nodes] = .{};
-        nodes[num_nodes + 1] = .{};
+        nodes[num_nodes] = .empty;
+        nodes[num_nodes + 1] = .empty;
         ranges[num_nodes] = .{ .begin = r.begin, .end = r.begin + @as(u32, @intCast(lo)) };
         ranges[num_nodes + 1] = .{ .begin = r.begin + @as(u32, @intCast(lo)), .end = r.end };
         num_nodes += 2;

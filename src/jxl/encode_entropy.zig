@@ -11,6 +11,8 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 const BitWriter = @import("encode_bits.zig").BitWriter;
 const Bump = @import("encode_mem.zig").Bump;
@@ -29,6 +31,8 @@ const prefix_max_bits = 15;
 /// A hybrid integer configuration: values below 2^split_exp are tokens;
 /// above, a token carries the exponent, `msb` bits after the top one, and
 /// the low `lsb` bits, and the rest follow raw.
+// ast-grep-ignore: public-struct-field-default -- the defaults are the spec's hybrid integer configuration
+// ast-grep-ignore: public-struct-field-default -- options bag: the spec's hybrid integer knobs
 pub const Config = struct {
     split_exp: u5 = 4,
     msb: u5 = 2,
@@ -103,6 +107,8 @@ pub const Histograms = struct {
     }
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const BuildOptions = struct {
     use_prefix: bool = false,
     config: Config = .{},
@@ -278,7 +284,7 @@ pub const Code = struct {
             }
             return;
         }
-        std.debug.assert(scratch.len >= tokens.len);
+        assert(scratch.len >= tokens.len);
         var state: u32 = 0x130000;
         var i = tokens.len;
         while (i > 0) {
@@ -1030,7 +1036,7 @@ fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) 
     w.append(&@as([8]u8, @splat(0)));
     try testing.expect(!w.overflow);
 
-    var r: std.Io.Reader = .fixed(w.bytes());
+    var r: Io.Reader = .fixed(w.bytes());
     var br: BitReader = .init(&r, null);
     _ = try br.bits(16);
     const arena_buf = try testing.allocator.alloc(u8, 8 << 20);
@@ -1058,7 +1064,7 @@ test "hybrid integers match the decoder" {
             w.bits(0x0aff, 16);
             w.bits(s.extra, s.nbits);
             w.padToByte();
-            var r: std.Io.Reader = .fixed(w.bytes());
+            var r: Io.Reader = .fixed(w.bytes());
             var br: BitReader = .init(&r, null);
             _ = try br.bits(16);
             const dc: entropy.UintConfig = .{

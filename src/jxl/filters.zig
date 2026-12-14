@@ -69,7 +69,7 @@ const Ring = struct {
                 @memcpy(dst[g.r..][0..pl.w], src);
                 for (0..g.r) |i| {
                     dst[g.r - 1 - i] = src[mirror(-1 - @as(isize, @intCast(i)), pl.w)];
-                    dst[g.r + pl.w + i] = src[mirror(@as(isize, @intCast(pl.w + i)), pl.w)];
+                    dst[g.r + pl.w + i] = src[mirror(@intCast(pl.w + i), pl.w)];
                 }
             } else {
                 @memcpy(dst, g.slot(c, @intCast(m)));
@@ -98,9 +98,9 @@ pub const Source = struct {
     stride: usize,
     y0: usize,
     ring_rows: usize,
-    tail: [3][]const f32 = @splat(&.{}),
-    tail_y: usize = 0,
-    tail_rows: usize = 0,
+    tail: [3][]const f32,
+    tail_y: usize,
+    tail_rows: usize,
 
     fn row(s: *const Source, c: usize, y: usize) []const f32 {
         const fy = s.y0 + y;
@@ -357,6 +357,6 @@ test "gaborish keeps a flat image flat" {
         var b: [4096]u8 = undefined;
     }).b);
     const pl: Planes = .{ .p = .{ buf[0..20], buf[20..40], buf[40..60] }, .stride = 5, .w = 5, .h = 4 };
-    try gaborish(&arena, &pl, &.{}, null);
+    try gaborish(&arena, &pl, &.empty, null);
     for (buf) |v| try testing.expectApproxEqAbs(@as(f32, 0.25), v, 1e-6);
 }

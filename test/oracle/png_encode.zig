@@ -95,7 +95,14 @@ pub const fuzz = struct {
                 const floats: []align(1) f32 = @ptrCast(px);
                 for (floats, 0..) |*v, k| v.* = @as(f32, @floatFromInt(body[k % body.len])) / 255;
             }
-            f.* = .{ .pixels = image.PixelBuffer.init(px, format, fw, fh) catch unreachable };
+            f.* = .{
+                .pixels = image.PixelBuffer.init(px, format, fw, fh) catch unreachable,
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+            };
         }
         const options = variants[random.uintLessThan(usize, variants.len)];
         const work_len = image.png.workLen(options, width, height).?;

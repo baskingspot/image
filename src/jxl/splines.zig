@@ -5,6 +5,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const Arena = @import("Arena.zig");
 const BitReader = @import("BitReader.zig");
@@ -49,7 +50,7 @@ pub fn budgetBytes(px: u64) u64 {
 /// each spline's item and its points take at most what it took read, in
 /// the ratio of their sizes.
 pub fn workBytes(px: u64) u64 {
-    comptime std.debug.assert(@sizeOf(Point) <= @sizeOf([2]i64));
+    comptime assert(@sizeOf(Point) <= @sizeOf([2]i64));
     const b = budgetBytes(px);
     return b + b / @sizeOf(Spline) * (@sizeOf(Prepared.Item) + @sizeOf(Point)) + @sizeOf(Prepared.Item);
 }

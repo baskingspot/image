@@ -129,13 +129,13 @@ fn checkBox(box: []const u8, choice: u64) !void {
     // through a trickle.
     var count_reader: Io.Reader = .fixed(box);
     var count_bits: jbrd.Bits = .init(&count_reader, box.len);
-    var count: jbrd.Mem = .{ .counting = true };
+    var count: jbrd.Mem = .{ .buf = &.{}, .counting = true, .used = 0 };
     const counted = jbrd.read(&count_bits, &count);
 
     var trickle: Trickle = undefined;
     trickle.init(box, 1 + choice % 7);
     var trickle_bits: jbrd.Bits = .init(&trickle.reader, box.len);
-    var trickle_count: jbrd.Mem = .{ .counting = true };
+    var trickle_count: jbrd.Mem = .{ .buf = &.{}, .counting = true, .used = 0 };
     const trickled = jbrd.read(&trickle_bits, &trickle_count);
     if (counted) |_| {
         _ = trickled catch return error.ChunkedDiffers;
@@ -150,7 +150,7 @@ fn checkBox(box: []const u8, choice: u64) !void {
     var reader: Io.Reader = .fixed(box);
     var bits: jbrd.Bits = .init(&reader, box.len);
     // Unaligned, so the count's alignment slack is what makes it fit.
-    var mem: jbrd.Mem = .{ .buf = parse_buffer[1..][0..count.used] };
+    var mem: jbrd.Mem = .{ .buf = parse_buffer[1..][0..count.used], .counting = false, .used = 0 };
     var j = jbrd.read(&bits, &mem) catch |e| {
         // Only the table check is left to a real parse.
         if (e != error.BadJbrd) return error.CountDiffers;
@@ -170,6 +170,9 @@ fn checkBox(box: []const u8, choice: u64) !void {
         .v = undefined,
         .quant = undefined,
         .coefs = undefined,
+        .icc = &.{},
+        .exif = null,
+        .xmp = null,
     };
     for (0..3) |i| {
         img.h[i] = 1 + random.uintLessThan(u4, 2);
@@ -529,7 +532,7 @@ test "generated boxes parse and write" {
         const box = boxOf(input);
         var r: Io.Reader = .fixed(box);
         var bits: jbrd.Bits = .init(&r, box.len);
-        var mem: jbrd.Mem = .{ .buf = &parse_buffer };
+        var mem: jbrd.Mem = .{ .buf = &parse_buffer, .counting = false, .used = 0 };
         var j = jbrd.read(&bits, &mem) catch continue;
         parsed += 1;
         const rest: usize = @intCast(bits.remaining());
@@ -541,6 +544,9 @@ test "generated boxes parse and write" {
             .v = @splat(1),
             .quant = @splat(@splat(1)),
             .coefs = undefined,
+            .icc = &.{},
+            .exif = null,
+            .xmp = null,
         };
         for (&img.coefs, 0..) |*c, ci| {
             @memset(&coefs[ci], 0);

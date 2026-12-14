@@ -32,6 +32,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const pixel = @import("pixel.zig");
 const PixelFormat = pixel.PixelFormat;
@@ -92,6 +93,8 @@ pub const Colorspace = enum {
     srgb,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: filter, edge, and colorspace are one knob each
+// ast-grep-ignore: public-struct-field-default -- options bag: the filter, edge, and colorspace
 pub const Options = struct {
     filter: Filter = .default,
     edge: Edge = .clamp,
@@ -143,7 +146,7 @@ pub fn resize(dst: PixelBuffer, src: PixelBuffer, work: []u8, options: Options) 
         r.push(src.row(@intCast(sy))) catch unreachable;
         while (y < dst.height and r.take(dst.row(y))) y += 1;
     }
-    std.debug.assert(y == dst.height);
+    assert(y == dst.height);
 }
 
 /// A resize a row at a time: push the source's rows in order, and after
@@ -167,9 +170,9 @@ pub const Resizer = struct {
     src_width: u32,
     src_height: u32,
     /// Source rows pushed so far.
-    pushed: u32 = 0,
+    pushed: u32,
     /// The next destination row to take.
-    next: u32 = 0,
+    next: u32,
 
     edge: Edge,
     channels: u3,
@@ -334,6 +337,8 @@ pub const Resizer = struct {
             .row_stride = l.row_stride,
             .out = l.slice(f32, work, .out),
             .pack = l.slice(u8, work, .pack),
+            .pushed = 0,
+            .next = 0,
         };
         if (empty) return r;
         const h: Axis = .init(src_width, dst_width, options.filter);

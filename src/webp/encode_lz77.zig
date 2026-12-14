@@ -57,11 +57,17 @@ pub const Distances = struct {
     /// or past the current pixel mean 1 too.
     one: u8,
     /// The codes for the pixel above and the one to the left.
-    up: u32 = 0,
-    left: u32 = 0,
+    up: u32,
+    left: u32,
 
     pub fn init(width: u32) Distances {
-        var d: Distances = .{ .width = width, .near = @splat(@splat(0)), .one = 2 };
+        var d: Distances = .{
+            .width = width,
+            .near = @splat(@splat(0)),
+            .one = 2,
+            .up = 0,
+            .left = 0,
+        };
         var c: usize = 120;
         while (c > 0) : (c -= 1) {
             const xy = plane[c - 1];
@@ -97,6 +103,8 @@ pub const Distances = struct {
 };
 
 /// How the match finder searches.
+// ast-grep-ignore: public-struct-field-default -- options bag: chain and nice are the search's knobs
+// ast-grep-ignore: public-struct-field-default -- options bag: the match search's knobs
 pub const Params = struct {
     /// Hash chain candidates tried per position, besides the pixel to the
     /// left and the one above.

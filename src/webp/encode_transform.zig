@@ -7,6 +7,7 @@
 const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+const assert = std.debug.assert;
 
 /// Adds two pixels channel by channel, modulo 256.
 pub inline fn add(a: u32, b: u32) u32 {
@@ -258,7 +259,7 @@ pub fn predict(
     out: []u32,
     s: *PredictScratch,
 ) void {
-    std.debug.assert(bits <= 5);
+    assert(bits <= 5);
     if (cost == .entropy) for (&s.hist) |*c| vfill(u16, c, 0);
     const tw = divRoundUp(w, bits);
     const th = divRoundUp(h, bits);
@@ -515,7 +516,7 @@ const pred_bias = 8;
 /// color transform image: red_to_blue in red, green_to_blue in green,
 /// green_to_red in blue) and applies it. `bits` is at most 6.
 pub fn crossColor(px: []u32, w: u32, h: u32, bits: u5, sample: u32, out: []u32, s: *ColorScratch) void {
-    std.debug.assert(bits <= 6);
+    assert(bits <= 6);
     const tw = divRoundUp(w, bits);
     const th = divRoundUp(h, bits);
     const W: usize = w;

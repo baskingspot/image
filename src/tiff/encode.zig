@@ -33,6 +33,7 @@ const builtin = @import("builtin");
 const testing = std.testing;
 const Io = std.Io;
 const zlib = @import("compress").zlib;
+const assert = std.debug.assert;
 
 const shared = @import("../encode.zig");
 const decode = @import("../decode.zig");
@@ -54,6 +55,8 @@ pub const Effort = enum {
     best,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     compression: Compression = .lzw,
     /// Horizontal differencing (Predictor 2) before LZW or Deflate, for
@@ -489,7 +492,7 @@ fn writePage(out: *Out, src: PixelBuffer, options: EncodeOptions, work: []u8, mo
         try writeHead(out, &p, options, m, entries[0..n], order[0..outside], data_at, next);
         for (0..p.strips) |s| {
             const bytes = pack(&p, options, m, s);
-            std.debug.assert(bytes.len == stripLen(&p, options, m, s));
+            assert(bytes.len == stripLen(&p, options, m, s));
             try out.bytes(bytes);
         }
     }
@@ -542,7 +545,7 @@ fn writeHead(
         },
         else => unreachable,
     };
-    std.debug.assert(out.pos == data_at);
+    assert(out.pos == data_at);
 }
 
 /// The IFD's field types.

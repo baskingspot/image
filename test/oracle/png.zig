@@ -261,7 +261,17 @@ const HdrDecoder = struct {
 
     pub fn decodeConfig(h: *HdrDecoder) Error!image.Config {
         const c = try h.d.decodeConfig();
-        return .{ .width = hdr_len, .height = 1, .native = .gray8, .metadata = c.metadata };
+        return .{
+            .width = hdr_len,
+            .height = 1,
+            .native = .gray8,
+            .metadata = c.metadata,
+            .frame_count = null,
+            .loop_count = null,
+            .work_len = 0,
+            .is_opaque = false,
+            .background = null,
+        };
     }
 
     pub fn decodeFrame(h: *HdrDecoder, dst: image.PixelBuffer, work: []u8) Error!?image.Frame {
@@ -286,6 +296,16 @@ const HdrDecoder = struct {
         }
         @memcpy(rec[5..], std.mem.asBytes(&f));
         @memcpy(dst.pixels[0..hdr_len], &rec);
-        return .{ .width = hdr_len, .height = 1 };
+        return .{
+            .width = hdr_len,
+            .height = 1,
+            .index = 0,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        };
     }
 };

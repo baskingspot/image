@@ -12,6 +12,8 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 /// The most bytes `encodeRow` writes for a row of `n` bytes. Repeat
 /// packets cost at most their bytes, and each literal packet one byte
@@ -26,7 +28,7 @@ pub fn bound(n: usize) usize {
 /// Writes `row` as packets to `dst`, which holds at least `bound(row.len)`
 /// bytes, and returns their length.
 pub fn encodeRow(row: []const u8, dst: []u8) usize {
-    std.debug.assert(dst.len >= bound(row.len));
+    assert(dst.len >= bound(row.len));
     var at: usize = 0;
     var lit: usize = 0;
     var i: usize = 0;
@@ -78,7 +80,7 @@ fn roundTrip(row: []const u8) !usize {
     var z: [bound(1000)]u8 = undefined;
     const n = encodeRow(row, &z);
     try testing.expect(n <= bound(row.len));
-    var r: std.Io.Reader = .fixed(z[0..n]);
+    var r: Io.Reader = .fixed(z[0..n]);
     var d: packbits.Decoder = .init(&r);
     var out: [1000]u8 = undefined;
     try d.read(out[0..row.len]);

@@ -14,23 +14,24 @@ const testing = std.testing;
 const Io = std.Io;
 const tables = @import("vp8_encode_tables.zig");
 const bands = tables.bands;
+const assert = std.debug.assert;
 
 /// Codes booleans into `out` (section 7.3's encoder).
 pub const Writer = struct {
-    range: u32 = 255,
+    range: u32,
     /// The low end of the interval; bit 32 is a carry into the bytes
     /// already formed.
-    bottom: u64 = 0,
+    bottom: u64,
     /// Shifts until the next byte is formed.
-    bit_count: u32 = 24,
+    bit_count: u32,
     out: *Io.Writer,
     /// The last byte formed that is not 0xff, held for a carry, and the
     /// 0xff bytes after it.
-    cache: u8 = 0,
-    has_cache: bool = false,
-    run: u64 = 0,
-    written: u64 = 0,
-    failed: bool = false,
+    cache: u8,
+    has_cache: bool,
+    run: u64,
+    written: u64,
+    failed: bool,
 
     pub inline fn put(w: *Writer, p: u8, bit: u1) void {
         const split = 1 + (((w.range - 1) * p) >> 8);
@@ -59,8 +60,8 @@ pub const Writer = struct {
         if (carry == 1) {
             // The interval never passes 1, so a carry has a byte that is
             // not 0xff to stop at, and each byte takes at most one.
-            std.debug.assert(w.has_cache);
-            std.debug.assert(w.cache < 0xff);
+            assert(w.has_cache);
+            assert(w.cache < 0xff);
             w.cache += 1;
             if (w.run > 0) {
                 w.emit(w.cache);
@@ -411,10 +412,30 @@ test "the writer's bytes decode, and it counts them when they do not fit" {
             if (round % 5 == 0) p.* = if (round % 10 == 0) 255 else 1;
         }
         var fw: Io.Writer = .fixed(&out);
-        var w: Writer = .{ .out = &fw };
+        var w: Writer = .{
+            .out = &fw,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         var short_buf: [100]u8 = undefined;
         var short: Io.Writer = .fixed(short_buf[0 .. round % short_buf.len]);
-        var c: Writer = .{ .out = &short };
+        var c: Writer = .{
+            .out = &short,
+            .range = 255,
+            .bottom = 0,
+            .bit_count = 24,
+            .cache = 0,
+            .has_cache = false,
+            .run = 0,
+            .written = 0,
+            .failed = false,
+        };
         for (bits[0..n], probs[0..n]) |b, p| {
             w.put(p, b);
             c.put(p, b);

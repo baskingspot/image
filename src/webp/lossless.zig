@@ -25,6 +25,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 pub const Error = error{
     ReadFailed,
@@ -148,20 +149,29 @@ pub const BitReader = struct {
     /// Bytes taken from the reader's buffer, not yet in `bits`. They stay
     /// valid until the reader is next called, which is only once `win`
     /// is empty.
-    win: []const u8 = &.{},
-    bits: u64 = 0,
+    win: []const u8,
+    bits: u64,
     /// Bits in `bits`, real and zero padding.
-    count: u32 = 0,
+    count: u32,
     /// Zero bits appended past the chunk's end, in all; the stream has
     /// overrun its chunk once `count < pad`.
-    pad: u64 = 0,
+    pad: u64,
     /// Why the reader stopped before the chunk's end.
-    failed: ?Error = null,
+    failed: ?Error,
     /// The chunk's bytes.
     size: u64,
 
     pub fn init(reader: *Io.Reader, len: u64) BitReader {
-        return .{ .reader = reader, .left = len, .size = len };
+        return .{
+            .reader = reader,
+            .left = len,
+            .size = len,
+            .win = &.{},
+            .bits = 0,
+            .count = 0,
+            .pad = 0,
+            .failed = null,
+        };
     }
 
     /// Bytes of the chunk not yet read into bits, which the container
@@ -1134,7 +1144,7 @@ pub fn decode(
     sink: Sink,
 ) Error!void {
     const l = Layout.init(width, height, max_groups).?;
-    std.debug.assert(work.len >= l.total);
+    assert(work.len >= l.total);
     const base = std.mem.alignForward(usize, @intFromPtr(work.ptr), 8) - @intFromPtr(work.ptr);
     const mem: []align(8) u8 = @alignCast(work[base..][0 .. l.total - 8]);
     const w: usize = width;

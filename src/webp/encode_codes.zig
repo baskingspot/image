@@ -6,6 +6,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 /// The largest color cache the encoder uses.
 pub const max_cache_bits = 10;
@@ -20,23 +21,28 @@ const all_symbols = max_green + 768 + 40;
 /// Counts bits instead of writing them, to size the stream before it is
 /// written.
 pub const Counter = struct {
-    bits: u64 = 0,
+    bits: u64,
 
     pub inline fn put(c: *Counter, v: u32, n: u32) void {
         _ = v;
         c.bits += n;
     }
+
+    /// The all-default value: nothing set.
+    pub const empty: Counter = .{
+        .bits = 0,
+    };
 };
 
 /// Writes bits least significant first, as VP8L packs them, through a
 /// buffer into `w`. A failed write is remembered and reported by `finish`.
 pub const BitWriter = struct {
     w: *Io.Writer,
-    acc: u64 = 0,
-    n: u32 = 0,
-    len: usize = 0,
-    failed: bool = false,
-    buf: [4096]u8 = undefined,
+    acc: u64,
+    n: u32,
+    len: usize,
+    failed: bool,
+    buf: [4096]u8,
 
     /// `n` bits of `v`, at most 32.
     pub inline fn put(b: *BitWriter, v: u32, n: u32) void {
@@ -458,8 +464,8 @@ fn lengthCodeCost(s: *Scratch, count: usize, use_max: bool) u64 {
     // counts fit 16 bits, and so does the sum of their lengths, at most 7
     // bits each: summed in 16 lanes of 16 bits, which keeps the sum out of
     // 512-bit vectors (see `sortKeys`).
-    comptime std.debug.assert(max_green * 7 < 1 << 16);
-    std.debug.assert(count <= max_green);
+    comptime assert(max_green * 7 < 1 << 16);
+    assert(count <= max_green);
     var hist: [19]u32 = @splat(0);
     var hist16: [19]u16 = @splat(0);
     for (s.tokens[0..count]) |tok| {

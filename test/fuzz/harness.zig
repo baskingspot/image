@@ -97,7 +97,17 @@ test "Result.eql" {
     try std.testing.expect(!truncated.eql(&none));
     try std.testing.expect(!none.eql(&bad));
     var one: Result = .{ .count = 1 };
-    one.frames[0] = .{ .frame = .{ .width = 1, .height = 1 }, .hash = 7 };
+    one.frames[0] = .{ .frame = .{
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .width = 1,
+        .height = 1,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+        .is_opaque = false,
+    }, .hash = 7 };
     var other = one;
     try std.testing.expect(one.eql(&other));
     other.frames[0].hash = 8;
@@ -209,7 +219,17 @@ fn FrameToy(comptime lie: enum { none, frame, err, pixels, floats, float_direct 
             const h = try d.r.takeArray(3);
             if (h[0] != 'T') return error.BadSignature;
             try d.limits.checkSize(h[1], h[2]);
-            d.config = .{ .width = h[1], .height = h[2], .native = .gray8, .frame_count = 1 };
+            d.config = .{
+                .width = h[1],
+                .height = h[2],
+                .native = .gray8,
+                .frame_count = 1,
+                .loop_count = null,
+                .work_len = 0,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
+            };
             return d.config.?;
         }
         pub fn decodeFrameConfig(d: *Self) !?image.Frame {
@@ -217,7 +237,17 @@ fn FrameToy(comptime lie: enum { none, frame, err, pixels, floats, float_direct 
             if (d.done) return null;
             if (lie == .err and c.width == 3) return error.Truncated;
             d.peeked = true;
-            return .{ .width = c.width + @intFromBool(lie == .frame and c.width == 3), .height = c.height };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = c.width + @intFromBool(lie == .frame and c.width == 3),
+                .height = c.height,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
         pub fn decodeFrame(d: *Self, dst: PixelBuffer, _: []u8) !?image.Frame {
             const c = try d.decodeConfig();
@@ -235,7 +265,17 @@ fn FrameToy(comptime lie: enum { none, frame, err, pixels, floats, float_direct 
                 }
             }
             d.done = true;
-            return .{ .width = c.width, .height = c.height };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = c.width,
+                .height = c.height,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
     };
 }
@@ -299,7 +339,17 @@ fn SeekToy(comptime lie: bool) type {
             if (h[0] != 'S') return error.BadSignature;
             try d.options.limits.checkSize(h[1], h[2]);
             d.offset = h[3];
-            d.config = .{ .width = h[1], .height = h[2], .native = .gray8, .frame_count = 1 };
+            d.config = .{
+                .width = h[1],
+                .height = h[2],
+                .native = .gray8,
+                .frame_count = 1,
+                .loop_count = null,
+                .work_len = 0,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
+            };
             return d.config.?;
         }
         pub fn decodeFrameConfig(d: *Self) !?image.Frame {
@@ -307,7 +357,17 @@ fn SeekToy(comptime lie: bool) type {
             if (d.done) return null;
             if (d.offset < 4 and d.options.seeker == null) return error.DataBehind;
             const taller = lie and d.options.seeker != null;
-            return .{ .width = c.width, .height = c.height + @intFromBool(taller) };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = c.width,
+                .height = c.height + @intFromBool(taller),
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
         pub fn decodeFrame(d: *Self, dst: PixelBuffer, _: []u8) !?image.Frame {
             const c = try d.decodeConfig();
@@ -325,7 +385,17 @@ fn SeekToy(comptime lie: bool) type {
                 conv.run(dst.row(@intCast(y)), &row, c.width);
             }
             d.done = true;
-            return .{ .width = c.width, .height = c.height };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = c.width,
+                .height = c.height,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
     };
 }
@@ -857,12 +927,32 @@ const Toy = struct {
         }
         fn decodeConfig(d: *Decoder) !image.Config {
             d.h = (try d.r.takeArray(6)).*;
-            return .{ .width = d.h[3], .height = d.h[4], .native = d.native() };
+            return .{
+                .width = d.h[3],
+                .height = d.h[4],
+                .native = d.native(),
+                .frame_count = null,
+                .loop_count = null,
+                .work_len = 0,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
+            };
         }
         fn decodeFrame(d: *Decoder, dst: PixelBuffer, _: []u8) !?image.Frame {
             for (0..dst.height) |y| try d.r.readSliceAll(dst.row(@intCast(y)));
             d.done = true;
-            return .{ .width = dst.width, .height = dst.height };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = dst.width,
+                .height = dst.height,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
     };
 };
@@ -918,11 +1008,31 @@ const ToyThreshold = struct {
             const h = try d.r.takeArray(6);
             const width = std.mem.readInt(u16, h[2..4], .little);
             const height = std.mem.readInt(u16, h[4..6], .little);
-            return .{ .width = width, .height = height, .native = .gray8 };
+            return .{
+                .width = width,
+                .height = height,
+                .native = .gray8,
+                .frame_count = null,
+                .loop_count = null,
+                .work_len = 0,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
+            };
         }
         fn decodeFrame(d: *Decoder, dst: PixelBuffer, _: []u8) !?image.Frame {
             for (0..dst.height) |y| try d.r.readSliceAll(dst.row(@intCast(y)));
-            return .{ .width = dst.width, .height = dst.height };
+            return .{
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .width = dst.width,
+                .height = dst.height,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
     };
 };

@@ -150,7 +150,17 @@ pub fn Decoder(comptime mode: Mode) type {
             if (mode == .defaults) req.options = .{};
             if (@as(u64, req.dst_width) * req.dst_height > d.max_pixels) return error.ImageTooLarge;
             d.req = req;
-            return .{ .width = req.dst_width, .height = req.dst_height, .native = .rgba8, .work_len = req.workLen() };
+            return .{
+                .width = req.dst_width,
+                .height = req.dst_height,
+                .native = .rgba8,
+                .work_len = req.workLen(),
+                .frame_count = null,
+                .loop_count = null,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
+            };
         }
 
         pub fn decodeFrame(d: *Self, dst: PixelBuffer, work: []u8) !?image.Frame {
@@ -162,7 +172,17 @@ pub fn Decoder(comptime mode: Mode) type {
             const src = try PixelBuffer.init(pixels, dst.format, req.src_width, req.src_height);
             req.source(src, mode == .high_alpha);
             try resize.resize(dst, src, work, req.options);
-            return .{ .width = dst.width, .height = dst.height };
+            return .{
+                .width = dst.width,
+                .height = dst.height,
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
     };
 }

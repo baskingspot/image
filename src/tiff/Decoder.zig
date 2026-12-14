@@ -37,6 +37,8 @@ const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
 const zlib = @import("compress").zlib;
+const print = std.debug.print;
+const Allocator = std.mem.Allocator;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -54,6 +56,7 @@ const have_jpeg = @hasDecl(jpeg, "Decoder") and @hasField(jpeg.Decoder.Options, 
 
 const Decoder = @This();
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,
@@ -88,25 +91,25 @@ in: ifd.Input,
 options: Options,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-state: State = .start,
+state: State,
 config: decode.Config = undefined,
 /// The page being decoded, and how its pixels are laid out.
-page: ifd.Page = .{},
+page: ifd.Page,
 layout: Layout = undefined,
 /// Whether `page` is the next page to decode, already read.
-loaded: bool = false,
+loaded: bool,
 colormap: [3][256]u16 = undefined,
 /// Whether the page's LZW data is old-style: its first chunk decides for
 /// all of them, as in libtiff.
 lzw_old: ?bool = null,
 /// Whether the page's Group 3 data is read without EOLs, as libtiff reads
 /// the rest of a page once one is missing.
-fax_no_eol: bool = false,
+fax_no_eol: bool,
 /// The luma sampling of the page's JPEG streams.
-jpeg_sub: [2]u16 = .{ 1, 1 },
+jpeg_sub: [2]u16,
 /// The next frame's index, and its IFD's offset when not loaded.
-index: u32 = 0,
-next_ifd: u64 = 0,
+index: u32,
+next_ifd: u64,
 
 const State = enum { start, frames, done };
 
@@ -114,7 +117,23 @@ const State = enum { start, frames, done };
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .in = .{ .r = reader, .seeker = options.seeker }, .options = options };
+    return .{
+        .in = .{
+            .r = reader,
+            .seeker = options.seeker,
+            .pos = 0,
+            .endian = .little,
+            .big = false,
+        },
+        .options = options,
+        .state = .start,
+        .page = .empty,
+        .loaded = false,
+        .fax_no_eol = false,
+        .jpeg_sub = .{ 1, 1 },
+        .index = 0,
+        .next_ifd = 0,
+    };
 }
 
 /// Reads the header and the first page's IFD and, with a seeker, every
@@ -153,7 +172,17 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
 
 fn pageFrame(d: *const Decoder) decode.Frame {
     const p = &d.page;
-    return .{ .index = d.index, .width = p.width, .height = p.height, .is_opaque = !d.layout.native.hasAlpha() };
+    return .{
+        .index = d.index,
+        .width = p.width,
+        .height = p.height,
+        .is_opaque = !d.layout.native.hasAlpha(),
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 fn fail(d: *Decoder, e: Error) Error {
@@ -165,7 +194,7 @@ fn readHead(d: *Decoder) Error!void {
     const h = try ifd.readHeader(&d.in);
     if (h.first < d.in.pos) return error.BadHeader;
     try d.in.goTo(h.first);
-    var metadata: decode.Metadata = .{};
+    var metadata: decode.Metadata = .empty;
     try d.loadPage(&metadata, d.options.blob_sink);
     const p = &d.page;
     metadata.orientation = decode.Orientation.fromExif(p.orientation) orelse .top_left;
@@ -187,6 +216,8 @@ fn readHead(d: *Decoder) Error!void {
         .work_len = work,
         .is_opaque = !native.hasAlpha(),
         .metadata = metadata,
+        .loop_count = null,
+        .background = null,
     };
     d.loaded = true;
 }
@@ -194,7 +225,53 @@ fn readHead(d: *Decoder) Error!void {
 /// Reads the IFD at the reader's position and its values into `page`,
 /// and plans its decoding.
 fn loadPage(d: *Decoder, metadata: *decode.Metadata, sink: ?decode.BlobSink) Error!void {
-    d.page = .{};
+    d.page = .{
+        .offset = 0,
+        .endian = .little,
+        .width = 0,
+        .height = 0,
+        .bits = 1,
+        .spp = 1,
+        .sample = .uint,
+        .compression = 1,
+        .photometric = null,
+        .fill_order = 1,
+        .planar = 1,
+        .predictor = 1,
+        .rows_per_strip = std.math.maxInt(u32),
+        .tile_width = null,
+        .tile_height = null,
+        .strip_tile = .{ 0, 0 },
+        .ink_set = 1,
+        .extra = 0,
+        .extra_count = 0,
+        .subsampling = .{ 2, 2 },
+        .subsampling_set = false,
+        .t4 = 0,
+        .t6 = 0,
+        .orientation = 1,
+        .res_unit = 2,
+        .density = null,
+        .ref_bw = .{ 0, 255, 128, 255, 128, 255 },
+        .coefs = .{ 0.299, 0.587, 0.114 },
+        .offsets = .empty,
+        .counts = .empty,
+        .bits_field = .empty,
+        .compression_field = .empty,
+        .format_field = .empty,
+        .extra_field = .empty,
+        .colormap = .empty,
+        .xres = .empty,
+        .yres = .empty,
+        .ref_bw_field = .empty,
+        .coefs_field = .empty,
+        .jpeg_tables = .empty,
+        .icc = .empty,
+        .xmp = .empty,
+        .has_width = false,
+        .has_height = false,
+        .next = 0,
+    };
     const p = &d.page;
     try ifd.readIfd(&d.in, p);
     if (!p.has_width or !p.has_height) return error.BadHeader;
@@ -245,7 +322,53 @@ fn scan(d: *Decoder, canvas: *[2]u32, work: *usize, native: *PixelFormat) Error!
         // twice the pages before it repeats, so past that the chain has
         // more pages than the limit.
         if (steps > 2 * @as(u64, limits.max_frames) + 2) return null;
-        var p: ifd.Page = .{};
+        var p: ifd.Page = .{
+            .offset = 0,
+            .endian = .little,
+            .width = 0,
+            .height = 0,
+            .bits = 1,
+            .spp = 1,
+            .sample = .uint,
+            .compression = 1,
+            .photometric = null,
+            .fill_order = 1,
+            .planar = 1,
+            .predictor = 1,
+            .rows_per_strip = std.math.maxInt(u32),
+            .tile_width = null,
+            .tile_height = null,
+            .strip_tile = .{ 0, 0 },
+            .ink_set = 1,
+            .extra = 0,
+            .extra_count = 0,
+            .subsampling = .{ 2, 2 },
+            .subsampling_set = false,
+            .t4 = 0,
+            .t6 = 0,
+            .orientation = 1,
+            .res_unit = 2,
+            .density = null,
+            .ref_bw = .{ 0, 255, 128, 255, 128, 255 },
+            .coefs = .{ 0.299, 0.587, 0.114 },
+            .offsets = .empty,
+            .counts = .empty,
+            .bits_field = .empty,
+            .compression_field = .empty,
+            .format_field = .empty,
+            .extra_field = .empty,
+            .colormap = .empty,
+            .xres = .empty,
+            .yres = .empty,
+            .ref_bw_field = .empty,
+            .coefs_field = .empty,
+            .jpeg_tables = .empty,
+            .icc = .empty,
+            .xmp = .empty,
+            .has_width = false,
+            .has_height = false,
+            .next = 0,
+        };
         d.in.goTo(hare) catch |e| {
             try passRead(e);
             break;
@@ -262,8 +385,11 @@ fn scan(d: *Decoder, canvas: *[2]u32, work: *usize, native: *PixelFormat) Error!
         if (!p.has_width or !p.has_height) continue;
         // The limits hold for every page, as for the first.
         try limits.checkSize(p.width, p.height);
-        var unused: decode.Metadata = .{};
-        ifd.loadValues(&d.in, &p, .{}, &colormap, null, &unused) catch |e| {
+        var unused: decode.Metadata = .empty;
+        ifd.loadValues(&d.in, &p, .{
+            .layout = true,
+            .rest = false,
+        }, &colormap, null, &unused) catch |e| {
             try passRead(e);
             continue;
         };
@@ -301,7 +427,7 @@ fn loadNext(d: *Decoder) Error!void {
     if (d.loaded) return;
     try d.options.limits.checkFrames(@as(u64, d.index) + 1);
     try d.in.goTo(d.next_ifd);
-    var unused: decode.Metadata = .{};
+    var unused: decode.Metadata = .empty;
     try d.loadPage(&unused, null);
     d.loaded = true;
     const p = &d.page;
@@ -622,6 +748,8 @@ fn jpegFrame(p: *const ifd.Page, l: *const Layout, sub: [2]u16) jpeg.Decoder.Fra
         .components = @intCast(if (l.planes > 1) 1 else p.spp),
         .precision = @intCast(p.bits),
         .multi_scan = false,
+        .sampling = @splat(.identity),
+        .lossless = false,
     };
     if (l.planes == 1 and p.model() == .ycbcr) {
         f.sampling[0] = .{ .h = @intCast(sub[0]), .v = @intCast(sub[1]) };
@@ -690,7 +818,12 @@ fn loadArrays(d: *Decoder, work: []u8) Error!Arrays {
     const Item = struct { at: u64, buf: []u8 };
     var items: [3]Item = undefined;
     var n: usize = 0;
-    const tables: ifd.Field = if (p.compression == 7) p.jpeg_tables else .{};
+    const tables: ifd.Field = if (p.compression == 7) p.jpeg_tables else .{
+        .type = 0,
+        .count = 0,
+        .at = null,
+        .raw = @splat(0),
+    };
     const fields = [_]ifd.Field{ p.offsets, p.counts, tables };
     const bufs = [_][]u8{
         work[0..l.offsets_len],
@@ -787,7 +920,7 @@ fn decodeJpegPage(d: *Decoder, arrays: *const Arrays, region: PixelBuffer, work:
     // As libjpeg under libtiff keeps them, the DQT and DHT tables carry
     // from each stream to the next, in the order libtiff's RGBA interface
     // reads them; JPEGTables primes the first.
-    var kept: jpeg.Decoder.Tables = .{};
+    var kept: jpeg.Decoder.Tables = .empty;
     var first = true;
     const plane_len = l.line_len * l.chunk_h;
     for (0..l.down) |cy| {
@@ -1336,7 +1469,7 @@ const TestPage = struct {
 
 /// A TIFF file of `pages`, each page's IFD and data together, in order.
 /// `loop` makes the last IFD's next offset point at the first.
-fn testFile(gpa: std.mem.Allocator, endian: std.builtin.Endian, big: bool, pages: []const TestPage, loop: bool) ![]u8 {
+fn testFile(gpa: Allocator, endian: std.builtin.Endian, big: bool, pages: []const TestPage, loop: bool) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.appendSlice(gpa, if (endian == .little) "II" else "MM");
@@ -1500,7 +1633,7 @@ fn testFile(gpa: std.mem.Allocator, endian: std.builtin.Endian, big: bool, pages
     return out.toOwnedSlice(gpa);
 }
 
-fn testInt(comptime T: type, gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, v: T) !void {
+fn testInt(comptime T: type, gpa: Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, v: T) !void {
     var b: [@sizeOf(T)]u8 = undefined;
     std.mem.writeInt(T, &b, v, endian);
     try out.appendSlice(gpa, &b);
@@ -1512,7 +1645,7 @@ fn testPut(buf: []u8, at: usize, big: bool, endian: std.builtin.Endian, v: u64) 
     } else std.mem.writeInt(u32, buf[at..][0..4], @intCast(v), endian);
 }
 
-fn testWord(gpa: std.mem.Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, big: bool, v: u64) !void {
+fn testWord(gpa: Allocator, out: *std.ArrayList(u8), endian: std.builtin.Endian, big: bool, v: u64) !void {
     if (big) try testInt(u64, gpa, out, endian, v) else try testInt(u32, gpa, out, endian, @intCast(v));
 }
 
@@ -1601,7 +1734,7 @@ test "strips and tiles, chunky and planar, each compression and predictor, both 
         const endian: std.builtin.Endian = if (round / 128 % 2 == 0) .little else .big;
         const file = try testFile(gpa, endian, random.boolean(), &.{pg}, false);
         defer gpa.free(file);
-        errdefer std.debug.print("round {} page {} {}\n", .{ round, pg, endian });
+        errdefer print("round {} page {} {}\n", .{ round, pg, endian });
         try testDecode(file, &.{pg}, true);
         // Planar data is stored plane by plane, but decoded a strip or tile
         // of every plane at a time.

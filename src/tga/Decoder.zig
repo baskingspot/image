@@ -55,14 +55,22 @@ pub const Error = decode.Error || error{
 /// points to.
 pub const Trailer = struct {
     /// Whether the input ends with the TGA 2.0 footer.
-    footer: bool = false,
+    footer: bool,
     /// The footer's offsets of the extension area and the developer
     /// directory, from the start of the file; 0 when there is none.
-    extension_offset: u32 = 0,
-    developer_offset: u32 = 0,
+    extension_offset: u32,
+    developer_offset: u32,
     /// The extension area's fields that describe the image, when the footer
     /// names one where this decoder can read it (see the top of this file).
-    extension: ?Extension = null,
+    extension: ?Extension,
+
+    /// No footer: what a file without one has.
+    pub const empty: Trailer = .{
+        .footer = false,
+        .extension_offset = 0,
+        .developer_offset = 0,
+        .extension = null,
+    };
 };
 
 /// The extension area's fields that describe the image. Its text fields,
@@ -71,11 +79,14 @@ pub const Extension = struct {
     /// `gamma` from the gamma value, as PNG's gAMA would store it (the
     /// file's 2.2 is 45455), and `density` from the pixel aspect ratio,
     /// with no unit.
-    metadata: decode.Metadata = .{},
+    metadata: decode.Metadata,
     /// The key color, straight RGBA, unless it is zero (unset).
-    background: ?[4]u8 = null,
+    background: ?[4]u8,
     /// What the alpha channel holds, if the attributes type says.
-    alpha: ?Alpha = null,
+    alpha: ?Alpha,
+
+    /// An extension area that says nothing about the image.
+    pub const empty: Extension = .{ .metadata = .empty, .background = null, .alpha = null };
 
     pub const Alpha = enum(u8) {
         /// No alpha data.
@@ -93,14 +104,14 @@ pub const Extension = struct {
 
 reader: *Io.Reader,
 options: Options,
-state: State = .start,
+state: State,
 header: Header = undefined,
 /// Bytes read from the input so far: the footer's offsets count from the
 /// first byte.
-pos: u64 = 0,
+pos: u64,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-trailer_found: Trailer = .{},
+trailer_found: Trailer,
 
 const State = enum { start, config, frame, done };
 
@@ -148,7 +159,7 @@ const Header = struct {
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{ .reader = reader, .options = options, .state = .start, .pos = 0, .trailer_found = .empty };
 }
 
 /// Reads the 18-byte header. The native format is `bgr8` or `bgra8` for
@@ -168,6 +179,9 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .frame_count = if (h.kind == .none) 0 else 1,
         .work_len = h.workLen(),
         .is_opaque = h.isOpaque(),
+        .loop_count = null,
+        .background = null,
+        .metadata = .empty,
     };
 }
 
@@ -193,7 +207,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     d.skipToPixels(palette) catch |e| return d.fail(e);
     d.pixels(dst, palette) catch |e| return d.fail(e);
     d.state = .frame;
-    return .{ .width = h.width, .height = h.height, .is_opaque = h.isOpaque() };
+    return .{
+        .width = h.width,
+        .height = h.height,
+        .is_opaque = h.isOpaque(),
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 /// The footer and extension area, once the `decodeFrame` call that returns
@@ -575,7 +599,7 @@ fn readTrailer(d: *Decoder) Error!Trailer {
         r.tossBuffered();
     }
     const end = d.pos;
-    var t: Trailer = .{};
+    var t: Trailer = .empty;
     if (end - start < footer_len) return t;
     const footer = tail[tail_len - footer_len ..][0..footer_len];
     if (!std.mem.eql(u8, footer[8..], signature)) return t;
@@ -608,7 +632,7 @@ fn copyOverlap(dst: []u8, dst_at: u64, src: []const u8, src_at: u64) void {
 
 /// The fields from the key color to the attributes type.
 fn parseExtension(f: *const [fields_len]u8) Extension {
-    var e: Extension = .{};
+    var e: Extension = .empty;
     // A:R:G:B as a little-endian long.
     if (!std.mem.allEqual(u8, f[0..4], 0)) e.background = .{ f[2], f[1], f[0], f[3] };
     const aspect_num = std.mem.readInt(u16, f[4..6], .little);
@@ -961,7 +985,11 @@ test "the footer and extension area" {
     // Unset fields.
     const unset = image ++ testExtension(@splat(0), .{ 1, 0 }, .{ 0, 1 }, 9) ++ testFooter(image.len);
     _, t = try testDecode(unset, .gray8, &out);
-    try testing.expectEqual(Extension{}, t.extension.?);
+    try testing.expectEqual(Extension{
+        .metadata = .empty,
+        .background = null,
+        .alpha = null,
+    }, t.extension.?);
 }
 
 const ImageDecoder = @import("../Decoder.zig");

@@ -35,20 +35,20 @@ pub const Source = struct {
     r: *Io.Reader,
     sink: ?decode.BlobSink,
     /// Bytes consumed from `r`, for blob offsets.
-    pos: u64 = 0,
-    state: State = .start,
+    pos: u64,
+    state: State,
     /// Codestream bytes left in the current box; `unbounded` for a bare
     /// codestream or a box that runs to the end of the file.
-    left: u64 = 0,
+    left: u64,
     /// The next `jxlp` index, and whether the last part has been seen.
-    next_part: u32 = 0,
-    last_part: bool = false,
-    saw_jxlc: bool = false,
+    next_part: u32,
+    last_part: bool,
+    saw_jxlc: bool,
     /// Whether a `jbrd` box (JPEG reconstruction data) was seen.
-    saw_jbrd: bool = false,
+    saw_jbrd: bool,
     /// The metadata boxes seen so far, for `Config.metadata`.
-    exif: ?decode.Blob = null,
-    xmp: ?decode.Blob = null,
+    exif: ?decode.Blob,
+    xmp: ?decode.Blob,
 
     pub const unbounded = std.math.maxInt(u64);
 
@@ -63,7 +63,19 @@ pub const Source = struct {
     };
 
     pub fn init(r: *Io.Reader, sink: ?decode.BlobSink) Source {
-        return .{ .r = r, .sink = sink };
+        return .{
+            .r = r,
+            .sink = sink,
+            .pos = 0,
+            .state = .start,
+            .left = 0,
+            .next_part = 0,
+            .last_part = false,
+            .saw_jxlc = false,
+            .saw_jbrd = false,
+            .exif = null,
+            .xmp = null,
+        };
     }
 
     /// Whether the input is a container (known once `more` has run).

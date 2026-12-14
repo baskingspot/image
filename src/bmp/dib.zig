@@ -27,6 +27,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -48,25 +49,25 @@ pub const Header = struct {
     height: u32,
     /// Rows are stored top first (a negative height) rather than bottom
     /// first.
-    top_down: bool = false,
+    top_down: bool,
     bits: u16,
     compression: Compression,
     /// Red, green, blue, and alpha masks of 16-, 24-, and 32-bit pixels.
     /// Alpha is 0 when the pixels have none.
-    masks: [4]u32 = @splat(0),
+    masks: [4]u32,
     /// Bytes per color table entry: 3 after an OS/2 1.x core header, else 4.
-    entry_len: u8 = 4,
+    entry_len: u8,
     /// The bytes the info header and any masks after it take.
     len: u32,
-    colors_used: u32 = 0,
+    colors_used: u32,
     /// `biSizeImage`: the pixel data's length, which may be 0.
-    image_size: u32 = 0,
-    density: ?decode.Density = null,
+    image_size: u32,
+    density: ?decode.Density,
     /// `bV4CSType`: 'sRGB', 'Win ', 'MBED', ... or 0.
-    color_space: u32 = 0,
+    color_space: u32,
     /// An embedded ICC profile's offset from the info header's first byte
     /// and its length, or zeros.
-    profile: [2]u32 = @splat(0),
+    profile: [2]u32,
 
     pub const srgb = 0x73524742;
     pub const windows = 0x57696e20;
@@ -103,7 +104,7 @@ pub const Header = struct {
 pub const Input = struct {
     r: *Io.Reader,
     /// Bytes consumed since the decoder started.
-    pos: u64 = 0,
+    pos: u64,
 
     pub fn takeArray(in: *Input, comptime n: usize) Error!*[n]u8 {
         const b = in.r.takeArray(n) catch |e| return mapRead(e);
@@ -130,7 +131,7 @@ pub const Input = struct {
 
     /// Skips to offset `to`, which must not be behind.
     pub fn skipTo(in: *Input, to: u64) Error!void {
-        std.debug.assert(to >= in.pos);
+        assert(to >= in.pos);
         return in.skip(to - in.pos);
     }
 
@@ -184,6 +185,13 @@ pub fn readHeader(in: *Input, container: Container, room: u64) Error!Header {
             .compression = .rgb,
             .entry_len = 3,
             .len = size,
+            .top_down = false,
+            .masks = @splat(0),
+            .colors_used = 0,
+            .image_size = 0,
+            .density = null,
+            .color_space = 0,
+            .profile = @splat(0),
         };
         if (le16(&b, 8) != 1) return error.BadHeader;
     } else {
@@ -205,6 +213,11 @@ pub fn readHeader(in: *Input, container: Container, room: u64) Error!Header {
             .len = size,
             .colors_used = le32(&b, 32),
             .image_size = le32(&b, 20),
+            .masks = @splat(0),
+            .entry_len = 4,
+            .density = null,
+            .color_space = 0,
+            .profile = @splat(0),
         };
         const x: i32 = @bitCast(le32(&b, 24));
         const y: i32 = @bitCast(le32(&b, 28));

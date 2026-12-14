@@ -137,7 +137,7 @@ pub fn upsampleRows(
 }
 
 test "upsampling keeps a flat image flat" {
-    const image: headers.ImageHeader = .{};
+    const image: headers.ImageHeader = .empty;
     const src = [_]f32{0.25} ** (3 * 2);
     var dst: [6 * 4]f32 = undefined;
     for ([_]usize{ 2, 4, 8 }) |n| {

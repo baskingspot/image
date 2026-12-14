@@ -63,6 +63,7 @@ pub fn Generic(comptime Png: type) type {
         const Self = @This();
         const has_png = Png != void;
 
+        // ast-grep-ignore: public-struct-field-default -- options bag: a cursor's defaults
         pub const Options = struct {
             limits: decode.Limits = .{},
             blob_sink: ?decode.BlobSink = null,
@@ -85,27 +86,27 @@ pub fn Generic(comptime Png: type) type {
 
         in: dib.Input,
         options: Options,
-        state: State = .start,
+        state: State,
         /// The error that stopped the decoder, returned again by later calls.
-        err: ?Error = null,
-        cursor: bool = false,
-        count: u16 = 0,
-        canvas: [2]u32 = .{ 0, 0 },
+        err: ?Error,
+        cursor: bool,
+        count: u16,
+        canvas: [2]u32,
         /// The next entry `decodeFrame` decodes, and its header once
         /// `decodeFrameConfig` has read it.
-        next: u16 = 0,
-        pending: ?Pending = null,
+        next: u16,
+        pending: ?Pending,
         /// The entry decoded as the only frame: `Options.entry`, or a
         /// one-entry file's PNG.
-        pick: ?u16 = null,
+        pick: ?u16,
         /// The picked entry's header, read by `decodeConfig`.
-        picked: union(enum) { none, bmp: dib.Header, png } = .none,
+        picked: union(enum) { none, bmp: dib.Header, png },
         /// A picked PNG entry's decoder and config. Kept out of `picked`,
         /// whose initial value would otherwise zero it, 1.6 KB a decoder
         /// (docs/slop/results/memset-20261103.md).
-        png: if (has_png) Png else void = undefined,
-        png_config: if (has_png) decode.Config else void = undefined,
-        directory: [max_entries][16]u8 = undefined,
+        png: if (has_png) Png else void,
+        png_config: if (has_png) decode.Config else void,
+        directory: [max_entries][16]u8,
 
         const State = enum { start, config, done };
 
@@ -130,7 +131,25 @@ pub fn Generic(comptime Png: type) type {
         /// `image.min_buffer_len` bytes. The decoder reads nothing until
         /// `decodeConfig` or `decodeFrame`.
         pub fn init(reader: *Io.Reader, options: Options) Self {
-            return .{ .in = .{ .r = reader }, .options = options };
+            return .{
+                .in = .{
+                    .r = reader,
+                    .pos = 0,
+                },
+                .options = options,
+                .state = .start,
+                .cursor = false,
+                .count = 0,
+                .canvas = .{ 0, 0 },
+                .next = 0,
+                .err = null,
+                .pending = null,
+                .pick = null,
+                .picked = .none,
+                .png = undefined,
+                .png_config = undefined,
+                .directory = undefined,
+            };
         }
 
         /// Reads the directory, and with `Options.entry`, that entry's
@@ -153,6 +172,10 @@ pub fn Generic(comptime Png: type) type {
                 .native = .bgra8,
                 .frame_count = if (d.pick == null) d.count else 1,
                 .work_len = d.workLen(),
+                .loop_count = null,
+                .is_opaque = false,
+                .background = null,
+                .metadata = .empty,
             };
         }
 
@@ -163,9 +186,29 @@ pub fn Generic(comptime Png: type) type {
             if (d.err) |e| return e;
             if (d.state == .done) return null;
             _ = try d.decodeConfig();
-            if (d.pick) |i| return .{ .index = i, .width = d.canvas[0], .height = d.canvas[1] };
+            if (d.pick) |i| return .{
+                .index = i,
+                .width = d.canvas[0],
+                .height = d.canvas[1],
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
             const size = d.nextSize() catch |e| return d.fail(e);
-            return .{ .index = d.next, .width = size[0], .height = size[1] };
+            return .{
+                .index = d.next,
+                .width = size[0],
+                .height = size[1],
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
 
         /// Decodes the next entry into the top-left corner of `dst`, which
@@ -289,7 +332,17 @@ pub fn Generic(comptime Png: type) type {
                         if (d.png_config.frame_count == 1) _ = try p.decodeFrame(dst, work);
                     },
                 }
-                return .{ .index = i, .width = dst.width, .height = dst.height };
+                return .{
+                    .index = i,
+                    .width = dst.width,
+                    .height = dst.height,
+                    .x = 0,
+                    .y = 0,
+                    .duration = 0,
+                    .disposal = .none,
+                    .blend = .src,
+                    .is_opaque = false,
+                };
             }
             const i = d.next;
             const size = try d.nextSize();
@@ -300,7 +353,17 @@ pub fn Generic(comptime Png: type) type {
             }
             d.pending = null;
             d.next += 1;
-            return .{ .index = i, .width = size[0], .height = size[1] };
+            return .{
+                .index = i,
+                .width = size[0],
+                .height = size[1],
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+                .is_opaque = false,
+            };
         }
 
         /// Entry `next`'s size from its header, read once.
@@ -568,9 +631,29 @@ test "a picked or only PNG entry decodes through image.png, IEND included" {
         const work = try testing.allocator.alloc(u8, c.work_len);
         defer testing.allocator.free(work);
         const dst = try PixelBuffer.init(&big, .rgba8, 16, 16);
-        try testing.expectEqual(decode.Frame{ .index = 0, .width = 2, .height = 1 }, (try d.decodeFrameConfig()).?);
+        try testing.expectEqual(decode.Frame{
+            .index = 0,
+            .width = 2,
+            .height = 1,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        }, (try d.decodeFrameConfig()).?);
         @memset(&big, 0);
-        try testing.expectEqual(decode.Frame{ .index = 0, .width = 2, .height = 1 }, (try d.decodeFrame(dst, work)).?);
+        try testing.expectEqual(decode.Frame{
+            .index = 0,
+            .width = 2,
+            .height = 1,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        }, (try d.decodeFrame(dst, work)).?);
         try testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4, 5, 6, 7, 8 }, big[0..8]);
         try testing.expectEqual(png_2x1.len + 38, d.in.pos);
         if (!seek) {
@@ -578,7 +661,17 @@ test "a picked or only PNG entry decodes through image.png, IEND included" {
             continue;
         }
         @memset(&big, 0);
-        try testing.expectEqual(decode.Frame{ .index = 1, .width = 2, .height = 1 }, (try d.decodeFrame(dst, work)).?);
+        try testing.expectEqual(decode.Frame{
+            .index = 1,
+            .width = 2,
+            .height = 1,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        }, (try d.decodeFrame(dst, work)).?);
         try testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4, 5, 6, 7, 8 }, big[0..8]);
         try testing.expectEqual(null, try d.decodeFrame(dst, work));
     }

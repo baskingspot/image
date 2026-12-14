@@ -36,6 +36,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const decode = @import("../decode.zig");
 const PixelFormat = @import("../pixel.zig").PixelFormat;
@@ -45,6 +46,7 @@ const lzw = @import("lzw.zig");
 
 const Decoder = @This();
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const Options = struct {
     limits: decode.Limits = .{},
     blob_sink: ?decode.BlobSink = null,
@@ -73,29 +75,29 @@ reader: *Io.Reader,
 options: Options,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
-state: State = .start,
+state: State,
 /// The canvas: the logical screen, grown to hold the first frame.
-width: u32 = 0,
-height: u32 = 0,
+width: u32,
+height: u32,
 /// Straight RGBA, opaque.
 global: [256][4]u8 = undefined,
-global_len: u16 = 0,
+global_len: u16,
 background: ?[4]u8 = null,
 /// The NETSCAPE2.0 loop count, as a number of plays.
 loop_count: ?u32 = null,
 /// The graphic control extension for the next frame.
-control: Control = .{},
+control: Control,
 /// The frame whose descriptor and color table are read, pixels next.
 pending: ?Pending = null,
 local: [256][4]u8 = undefined,
 /// Frames decoded.
-frames: u32 = 0,
+frames: u32,
 /// Bytes consumed from `reader`: where blobs start.
-pos: u64 = 0,
+pos: u64,
 /// The ICC profile and XMP packet before the first frame, in the config.
-metadata: decode.Metadata = .{},
+metadata: decode.Metadata,
 /// Those after it, for `applyTrailer`.
-late: decode.Metadata = .{},
+late: decode.Metadata,
 
 const State = enum {
     start,
@@ -141,7 +143,19 @@ const work_len = 7 + table_len + index_len + data_len + palette_len;
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`, and stops after the trailer.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{
+        .reader = reader,
+        .options = options,
+        .state = .start,
+        .width = 0,
+        .height = 0,
+        .global_len = 0,
+        .control = .{},
+        .frames = 0,
+        .pos = 0,
+        .metadata = .empty,
+        .late = .empty,
+    };
 }
 
 /// Reads the header, the global color table, and the blocks up to the
@@ -165,6 +179,8 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .work_len = work_len,
         .background = d.background,
         .metadata = d.metadata,
+        .frame_count = null,
+        .is_opaque = false,
     };
 }
 
@@ -378,7 +394,12 @@ fn blobSlot(d: *Decoder, kind: decode.Blob.Kind) ?*?decode.Blob {
 /// next length byte says whether it is the last.
 fn readIcc(d: *Decoder) Error!void {
     const slot = d.blobSlot(.icc) orelse return d.skipSubBlocks();
-    var blob: decode.Blob = .{ .kind = .icc, .offset = d.pos + 1, .len = null };
+    var blob: decode.Blob = .{
+        .kind = .icc,
+        .offset = d.pos + 1,
+        .len = null,
+        .encoding = .raw,
+    };
     var buf: [255]u8 = undefined;
     var at: u64 = 0;
     var n = try d.takeByte();
@@ -407,7 +428,12 @@ const xmp_trailer_len = 258;
 /// extension shorter than the trailer has no packet and is skipped.
 fn readXmp(d: *Decoder) Error!void {
     const slot = d.blobSlot(.xmp) orelse return d.skipSubBlocks();
-    var blob: decode.Blob = .{ .kind = .xmp, .offset = d.pos, .len = null };
+    var blob: decode.Blob = .{
+        .kind = .xmp,
+        .offset = d.pos,
+        .len = null,
+        .encoding = .raw,
+    };
     var hold: [xmp_trailer_len + 256]u8 = undefined;
     var held: usize = 0;
     var at: u64 = 0;
@@ -792,11 +818,24 @@ test "a still image, in order and interlaced, through any reader" {
                 .loop_count = 1,
                 .work_len = work_len,
                 .background = .{ colors[0][0], colors[0][1], colors[0][2], 255 },
+                .frame_count = null,
+                .is_opaque = false,
+                .metadata = .empty,
             }, config);
             var out: [w * h * 4]u8 = undefined;
             const dst = try PixelBuffer.init(&out, .rgba8, w, h);
             const f = (try d.decodeFrame(dst, work)).?;
-            try testing.expectEqual(decode.Frame{ .width = w, .height = h, .is_opaque = true }, f);
+            try testing.expectEqual(decode.Frame{
+                .width = w,
+                .height = h,
+                .is_opaque = true,
+                .index = 0,
+                .x = 0,
+                .y = 0,
+                .duration = 0,
+                .disposal = .none,
+                .blend = .src,
+            }, f);
             for (indices, 0..) |v, i| try testing.expectEqualSlices(u8, &(colors[v] ++ .{255}), out[i * 4 ..][0..4]);
             try testing.expectEqual(null, try d.decodeFrame(dst, work));
             try testing.expectEqual(null, try d.decodeFrame(dst, work));
@@ -874,6 +913,10 @@ test "an animation: regions, transparency, disposal, timing, and the loop count"
         .height = 2,
         .duration = 10 * centi,
         .disposal = .background,
+        .index = 0,
+        .y = 0,
+        .blend = .src,
+        .is_opaque = false,
     }, f0);
     try testing.expectEqual(f0, (try d.decodeFrame(dst, work)).?);
     const o: [4]u8 = @splat(0);
@@ -897,6 +940,8 @@ test "an animation: regions, transparency, disposal, timing, and the loop count"
         .duration = 250 * centi,
         .disposal = .previous,
         .blend = .src_over,
+        .x = 0,
+        .is_opaque = false,
     }, f1);
     try testing.expectEqualSlices(u8, &(c(local[0]) ++ .{ 1, 2, 3, 4 } ++ c(local[0])), out[2 * 16 ..][0..12]);
 
@@ -909,6 +954,8 @@ test "an animation: regions, transparency, disposal, timing, and the loop count"
         .height = 2,
         .duration = 7 * centi,
         .blend = .src_over,
+        .disposal = .none,
+        .is_opaque = false,
     }, f2);
     // Clipped to the column at x = 3: index 2 is transparent, then 1.
     try testing.expectEqualSlices(u8, &o, out[1 * 16 + 12 ..][0..4]);
@@ -1079,13 +1126,13 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
         fn write(context: *anyopaque, blob: decode.Blob, at: u64, bytes: []const u8) void {
             const s: *Self = @ptrCast(@alignCast(context));
             const k = @intFromEnum(blob.kind);
-            std.debug.assert(at == s.ends[k]);
-            std.debug.assert(!s.last[k]);
+            assert(at == s.ends[k]);
+            assert(!s.last[k]);
             const to: []u8 = if (blob.kind == .icc) &s.icc else &s.xmp;
             @memcpy(to[@intCast(at)..][0..bytes.len], bytes);
             s.ends[k] += bytes.len;
             s.last[k] = blob.endsAt(at, bytes.len);
-            std.debug.assert(s.last[k] == (blob.len != null));
+            assert(s.last[k] == (blob.len != null));
         }
     };
     for ([_]bool{ false, true }) |after| {
@@ -1110,15 +1157,55 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
         try t.put(&trailer);
         if (!after) try t.frame(0, 0, 2, 1, &.{ 0, 1 }, .{ .min_bits = 2 });
         try t.put("\x3b");
-        const icc: decode.Blob = .{ .kind = .icc, .offset = icc_at, .len = profile.len };
-        const xmp: decode.Blob = .{ .kind = .xmp, .offset = xmp_at, .len = packet.len };
+        const icc: decode.Blob = .{
+            .kind = .icc,
+            .offset = icc_at,
+            .len = profile.len,
+            .encoding = .raw,
+        };
+        const xmp: decode.Blob = .{
+            .kind = .xmp,
+            .offset = xmp_at,
+            .len = packet.len,
+            .encoding = .raw,
+        };
         for ([_]usize{ 1, 5, t.bytes.items.len }) |step| {
             var trickle: Trickle = undefined;
             trickle.init(t.bytes.items, step);
             var sink: Sink = .{};
             var d: Decoder = .init(&trickle.reader, .{ .blob_sink = .{ .context = &sink, .write = Sink.write } });
             const config = try d.decodeConfig();
-            const before: decode.Metadata = if (after) .{} else .{ .icc = icc, .xmp = xmp };
+            const before: decode.Metadata = if (after) .{
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .icc = null,
+                .exif = null,
+                .xmp = null,
+            } else .{
+                .icc = icc,
+                .xmp = xmp,
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .exif = null,
+            };
             try testing.expectEqual(before, config.metadata);
             var out: [8]u8 = undefined;
             const dst = try PixelBuffer.init(&out, .rgba8, 2, 1);
@@ -1126,7 +1213,22 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
             try testing.expectEqual(before, (try d.decodeConfig()).metadata);
             var final = config;
             d.applyTrailer(&final);
-            try testing.expectEqual(decode.Metadata{ .icc = icc, .xmp = xmp }, final.metadata);
+            try testing.expectEqual(decode.Metadata{
+                .icc = icc,
+                .xmp = xmp,
+                .orientation = .top_left,
+                .transfer = null,
+                .gamma = null,
+                .primaries = null,
+                .intensity_target = null,
+                .cicp = null,
+                .mastering_display = null,
+                .content_light_level = null,
+                .jpeg_reconstruction = false,
+                .gain_map = false,
+                .density = null,
+                .exif = null,
+            }, final.metadata);
             try testing.expectEqualSlices(u8, &profile, sink.icc[0..profile.len]);
             try testing.expectEqualSlices(u8, packet, sink.xmp[0..packet.len]);
             try testing.expectEqual([3]u64{ profile.len, 0, packet.len }, sink.ends);
@@ -1144,8 +1246,28 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
     var r: Io.Reader = .fixed(t.bytes.items);
     var d: Decoder = .init(&r, .{});
     const icc_at = std.mem.find(u8, t.bytes.items, "1012").? + 4 + 1;
-    const empty: decode.Blob = .{ .kind = .icc, .offset = icc_at, .len = 0 };
-    try testing.expectEqual(decode.Metadata{ .icc = empty }, (try d.decodeConfig()).metadata);
+    const empty: decode.Blob = .{
+        .kind = .icc,
+        .offset = icc_at,
+        .len = 0,
+        .encoding = .raw,
+    };
+    try testing.expectEqual(decode.Metadata{
+        .icc = empty,
+        .orientation = .top_left,
+        .transfer = null,
+        .gamma = null,
+        .primaries = null,
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .density = null,
+        .exif = null,
+        .xmp = null,
+    }, (try d.decodeConfig()).metadata);
 }
 
 test "errors, and they stick" {

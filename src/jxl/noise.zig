@@ -168,7 +168,7 @@ const Window = struct {
             @memcpy(dst[2..][0..w], s);
             for (0..2) |i| {
                 dst[1 - i] = s[mirror(-1 - @as(isize, @intCast(i)), w)];
-                dst[2 + w + i] = s[mirror(@as(isize, @intCast(w + i)), w)];
+                dst[2 + w + i] = s[mirror(@intCast(w + i), w)];
             }
         }
     }
@@ -275,7 +275,7 @@ pub const Stream = struct {
     ring: usize,
     win: Window,
     /// The next tile row to fill.
-    next: usize = 0,
+    next: usize,
 
     /// Null when the noise adds nothing. `band_rows` is the most rows a
     /// band has.
@@ -284,7 +284,13 @@ pub const Stream = struct {
         const ring = band_rows + f.group_dim + 4;
         var rnd: [3][]f32 = undefined;
         for (&rnd) |*r| r.* = try arena.alloc(f32, f.w * ring);
-        return .{ .f = f, .rnd = rnd, .ring = ring, .win = try .init(arena, f.w) };
+        return .{
+            .f = f,
+            .rnd = rnd,
+            .ring = ring,
+            .win = try .init(arena, f.w),
+            .next = 0,
+        };
     }
 
     /// The memory `init` takes, at most.

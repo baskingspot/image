@@ -99,7 +99,7 @@ fn checkSink(input: []const u8) !void {
     const n = decodeAll(input, null, true, &plain);
     var seen: Seen = .{};
     var with: [harness.limits.max_frames + 1]Outcome = undefined;
-    const m = decodeAll(input, .{ .ctx = &seen, .lf = Seen.onLf, .block = Seen.onBlock }, true, &with);
+    const m = decodeAll(input, .{ .ctx = &seen, .pixels = true, .lf = Seen.onLf, .block = Seen.onBlock }, true, &with);
     if (seen.bad) return error.SinkOutOfBounds;
     if (n != m) return error.SinkDiffers;
     for (plain[0..n], with[0..m]) |a, b| if (!std.meta.eql(a, b)) return error.SinkDiffers;

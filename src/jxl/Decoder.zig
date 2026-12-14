@@ -64,33 +64,33 @@ pub const Jpeg = vardct.Jpeg;
 options: Options,
 br: BitReader,
 err: ?Error = null,
-state: State = .start,
+state: State,
 image: headers.ImageHeader = undefined,
 /// The encoded ICC profile's size, until the profile is read.
 icc_size: ?u64 = null,
 /// The next frame's header, when already read, and whether its TOC is
 /// permuted.
 next_frame: ?headers.FrameHeader = null,
-next_toc_permuted: bool = true,
+next_toc_permuted: bool,
 /// Whether frames may need the canvas and reference slots.
-needs_refs: bool = true,
-work_len: usize = 0,
+needs_refs: bool,
+work_len: usize,
 /// `native()`, from the headers and the first frame's when read ahead;
 /// fixed then, as later reads clear `next_frame`.
-native_format: PixelFormat = .rgba8,
-index: u32 = 0,
+native_format: PixelFormat,
+index: u32,
 /// The frames shown so far, and those not shown since, which seed the
 /// noise; the preview counts as not shown.
-visible: u32 = 0,
-nonvisible: u32 = 0,
+visible: u32,
+nonvisible: u32,
 /// Whether a frame so far was drawn in floats (VarDCT, XYB, filters,
 /// upsampling, patches, splines, or noise), which makes its samples
 /// approximate rather than the stored integers.
-float_frames: bool = false,
-store: Store = .{},
+float_frames: bool,
+store: Store,
 /// Whether frames that can stream do (`frame.streams`); false decodes
 /// every frame whole, for tests.
-stream: bool = true,
+stream: bool,
 /// Receives every VarDCT frame's quantized coefficients, for rebuilding a
 /// recompressed JPEG; for this package's JPEG reconstruction, not callers.
 coeff_sink: ?vardct.CoeffSink = null,
@@ -109,7 +109,11 @@ const Store = struct {
     planes: usize = 0,
     /// Where per-frame memory starts.
     frame_mark: usize = 0,
-    arena: Arena = .{ .buf = &.{} },
+    arena: Arena = .{
+        .buf = &.{},
+        .used = 0,
+        .peak = 0,
+    },
 };
 
 const Slot = struct {
@@ -147,7 +151,21 @@ fn lfCapacity(h: *const headers.ImageHeader, level: u5) u64 {
 }
 
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .options = options, .br = .init(reader, options.blob_sink) };
+    return .{
+        .options = options,
+        .br = .init(reader, options.blob_sink),
+        .state = .start,
+        .next_toc_permuted = true,
+        .needs_refs = true,
+        .work_len = 0,
+        .native_format = .rgba8,
+        .index = 0,
+        .visible = 0,
+        .nonvisible = 0,
+        .float_frames = false,
+        .store = .{},
+        .stream = true,
+    };
 }
 
 /// Reads the headers: the signature, size, and image metadata.
@@ -167,6 +185,7 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .work_len = d.work_len,
         .is_opaque = h.alphaChannel() == null,
         .metadata = d.metadata(),
+        .background = null,
     };
 }
 
@@ -483,11 +502,11 @@ fn through(dst: PixelFormat, h: *const headers.ImageHeader, p: PixelFormat) Pixe
 /// space, and these fields are null.
 fn metadata(d: *const Decoder) decode.Metadata {
     const h = &d.image;
-    var m: decode.Metadata = .{ .orientation = @enumFromInt(h.orientation) };
+    var m: decode.Metadata = .empty;
     const c = &h.colour;
     if (c.want_icc and h.xyb) {
         m.transfer = .linear;
-        if (c.space != .grey) m.primaries = primaries(&headers.ColourEncoding{});
+        if (c.space != .grey) m.primaries = primaries(&headers.ColourEncoding.empty);
     }
     if (!c.want_icc and c.space != .xyb) {
         if (c.have_gamma) {
@@ -589,6 +608,9 @@ fn nextFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Frame {
                 .duration = d.flicks(fh.duration),
                 .is_opaque = d.image.alphaChannel() == null,
                 .blend = if (blended) .src_over else .src,
+                .x = 0,
+                .y = 0,
+                .disposal = .none,
             };
         }
         if (fh.is_last) return null;
@@ -604,7 +626,12 @@ fn begin(d: *Decoder, work: []u8) Error!void {
         const m = st.arena.mark();
         const profile = icc.read(&d.br, &st.arena, size) catch |e| return mapIcc(e);
         if (d.options.blob_sink) |sink| {
-            const blob: decode.Blob = .{ .kind = .icc, .offset = 0, .len = profile.len };
+            const blob: decode.Blob = .{
+                .kind = .icc,
+                .offset = 0,
+                .len = profile.len,
+                .encoding = .raw,
+            };
             sink.put(blob, 0, profile);
         }
         st.arena.release(m);
@@ -620,9 +647,15 @@ fn begin(d: *Decoder, work: []u8) Error!void {
 pub const Skim = struct {
     /// A frame is drawn in floats (`float_frames`): its samples are the
     /// specification's within the conformance bounds, not exact.
-    float: bool = false,
+    float: bool,
     /// A frame draws splines, which the conformance bounds give more room.
-    splines: bool = false,
+    splines: bool,
+
+    /// The all-default value: nothing set.
+    pub const empty: Skim = .{
+        .float = false,
+        .splines = false,
+    };
 };
 
 /// Reads every frame's header and table of contents and skips its
@@ -1749,9 +1782,12 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
         d = .init(&r, .{});
         const work = try testing.allocator.alloc(u8, (try d.decodeConfig()).work_len);
         defer testing.allocator.free(work);
-        var s: Skim = .{};
+        var s: Skim = .empty;
         try d.skim(work, &s);
-        try testing.expectEqual(Skim{ .float = float }, s);
+        try testing.expectEqual(Skim{
+            .float = float,
+            .splines = false,
+        }, s);
         try testing.expectEqual(null, try d.decodeFrame(try .init(&.{}, .rgba8, 0, 0), work));
     }
 }
@@ -1782,16 +1818,49 @@ test "the colour encoding and intensity target are reported" {
             .transfer = .pq,
             .primaries = .{ 0.708, 0.292, 0.17, 0.797, 0.131, 0.046, 0.3127, 0.329 },
             .intensity_target = 4000,
+            .orientation = .top_left,
+            .gamma = null,
+            .cicp = null,
+            .mastering_display = null,
+            .content_light_level = null,
+            .jpeg_reconstruction = false,
+            .gain_map = false,
+            .density = null,
+            .icc = null,
+            .exif = null,
+            .xmp = null,
         },
         .{
             .gamma = 45455,
             .primaries = .{ 0.68, 0.32, 0.265, 0.69, 0.15, 0.06, 0.3127, 0.329 },
             .intensity_target = 255,
+            .orientation = .top_left,
+            .transfer = null,
+            .cicp = null,
+            .mastering_display = null,
+            .content_light_level = null,
+            .jpeg_reconstruction = false,
+            .gain_map = false,
+            .density = null,
+            .icc = null,
+            .exif = null,
+            .xmp = null,
         },
         .{
             .transfer = .hlg,
             .primaries = .{ 0.7, 0.29, 0.2, 0.75, 0.12, 0.05, 0.31, 0.32 },
             .intensity_target = 1000,
+            .orientation = .top_left,
+            .gamma = null,
+            .cicp = null,
+            .mastering_display = null,
+            .content_light_level = null,
+            .jpeg_reconstruction = false,
+            .gain_map = false,
+            .density = null,
+            .icc = null,
+            .exif = null,
+            .xmp = null,
         },
     };
     for (files, want) |file, w| {
@@ -1834,7 +1903,11 @@ test "an image survives a broken box after its codestream" {
 
 test "16-bit output matches the reference's float path" {
     // An 8-bit sample widens to v * 257 through f32 arithmetic.
-    const depth: headers.BitDepth = .{ .bits = 8 };
+    const depth: headers.BitDepth = .{
+        .bits = 8,
+        .float = false,
+        .exp_bits = 0,
+    };
     var in: [256]i32 = undefined;
     for (&in, 0..) |*v, i| v.* = @intCast(i);
     var out: [256]f32 = undefined;

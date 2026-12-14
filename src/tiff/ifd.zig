@@ -28,9 +28,9 @@ pub const Input = struct {
     r: *Io.Reader,
     seeker: ?decode.Seeker,
     /// The offset of the reader's next byte in the input.
-    pos: u64 = 0,
-    endian: Endian = .little,
-    big: bool = false,
+    pos: u64,
+    endian: Endian,
+    big: bool,
 
     pub fn takeArray(in: *Input, comptime n: usize) Error!*[n]u8 {
         const b = in.r.takeArray(n) catch |e| return mapRead(e);
@@ -127,11 +127,14 @@ pub fn typeSize(t: u16) u8 {
 /// A field whose value is stored elsewhere in the file, or inline in the
 /// entry when it fits (`at` is then null and `raw` holds it).
 pub const Field = struct {
-    type: u16 = 0,
-    count: u64 = 0,
+    type: u16,
+    count: u64,
     /// Where the value is, when it is not inline.
-    at: ?u64 = null,
-    raw: [8]u8 = @splat(0),
+    at: ?u64,
+    raw: [8]u8,
+
+    /// A field that is not there.
+    pub const empty: Field = .{ .type = 0, .count = 0, .at = null, .raw = @splat(0) };
 
     pub fn present(f: Field) bool {
         return f.count != 0;
@@ -186,59 +189,108 @@ pub const SampleKind = enum { uint, int, float };
 /// One IFD: an image's fields, defaults filled in.
 pub const Page = struct {
     /// Where the IFD is, and the file's byte order.
-    offset: u64 = 0,
-    endian: Endian = .little,
-    width: u32 = 0,
-    height: u32 = 0,
-    bits: u16 = 1,
-    spp: u16 = 1,
-    sample: SampleKind = .uint,
-    compression: u16 = 1,
-    photometric: ?u16 = null,
-    fill_order: u16 = 1,
-    planar: u16 = 1,
-    predictor: u16 = 1,
-    rows_per_strip: u64 = std.math.maxInt(u32),
-    tile_width: ?u64 = null,
-    tile_height: ?u64 = null,
+    offset: u64,
+    endian: Endian,
+    width: u32,
+    height: u32,
+    bits: u16,
+    spp: u16,
+    sample: SampleKind,
+    compression: u16,
+    photometric: ?u16,
+    fill_order: u16,
+    planar: u16,
+    predictor: u16,
+    rows_per_strip: u64,
+    tile_width: ?u64,
+    tile_height: ?u64,
     /// A tile's missing dimension: libtiff takes the width at the time and
     /// RowsPerStrip, when RowsPerStrip comes before the tile fields.
-    strip_tile: [2]u64 = .{ 0, 0 },
-    ink_set: u16 = 1,
+    strip_tile: [2]u64,
+    ink_set: u16,
     /// The first ExtraSamples value, and how many there are.
-    extra: u16 = 0,
-    extra_count: u64 = 0,
-    subsampling: [2]u16 = .{ 2, 2 },
+    extra: u16,
+    extra_count: u64,
+    subsampling: [2]u16,
     /// Whether YCbCrSubSampling was read: without it, libtiff takes a JPEG
     /// page's from its first strip or tile.
-    subsampling_set: bool = false,
-    t4: u32 = 0,
-    t6: u32 = 0,
-    orientation: u16 = 1,
-    res_unit: u16 = 2,
-    density: ?[2]u32 = null,
+    subsampling_set: bool,
+    t4: u32,
+    t6: u32,
+    orientation: u16,
+    res_unit: u16,
+    density: ?[2]u32,
     /// RefBlackWhite and YCbCrCoefficients, defaulted for YCbCr.
-    ref_bw: [6]f32 = .{ 0, 255, 128, 255, 128, 255 },
-    coefs: [3]f32 = .{ 0.299, 0.587, 0.114 },
+    ref_bw: [6]f32,
+    coefs: [3]f32,
 
-    offsets: Field = .{},
-    counts: Field = .{},
-    bits_field: Field = .{},
-    compression_field: Field = .{},
-    format_field: Field = .{},
-    extra_field: Field = .{},
-    colormap: Field = .{},
-    xres: Field = .{},
-    yres: Field = .{},
-    ref_bw_field: Field = .{},
-    coefs_field: Field = .{},
-    jpeg_tables: Field = .{},
-    icc: Field = .{},
-    xmp: Field = .{},
-    has_width: bool = false,
-    has_height: bool = false,
+    offsets: Field,
+    counts: Field,
+    bits_field: Field,
+    compression_field: Field,
+    format_field: Field,
+    extra_field: Field,
+    colormap: Field,
+    xres: Field,
+    yres: Field,
+    ref_bw_field: Field,
+    coefs_field: Field,
+    jpeg_tables: Field,
+    icc: Field,
+    xmp: Field,
+    has_width: bool,
+    has_height: bool,
     /// The next IFD's offset, 0 for the last.
-    next: u64 = 0,
+    next: u64,
+
+    /// A page whose IFD set nothing: the defaults libtiff starts from.
+    pub const empty: Page = .{
+        .offset = 0,
+        .endian = .little,
+        .width = 0,
+        .height = 0,
+        .bits = 1,
+        .spp = 1,
+        .sample = .uint,
+        .compression = 1,
+        .photometric = null,
+        .fill_order = 1,
+        .planar = 1,
+        .predictor = 1,
+        .rows_per_strip = std.math.maxInt(u32),
+        .tile_width = null,
+        .tile_height = null,
+        .strip_tile = .{ 0, 0 },
+        .ink_set = 1,
+        .extra = 0,
+        .extra_count = 0,
+        .subsampling = .{ 2, 2 },
+        .subsampling_set = false,
+        .t4 = 0,
+        .t6 = 0,
+        .orientation = 1,
+        .res_unit = 2,
+        .density = null,
+        .ref_bw = .{ 0, 255, 128, 255, 128, 255 },
+        .coefs = .{ 0.299, 0.587, 0.114 },
+        .offsets = .empty,
+        .counts = .empty,
+        .bits_field = .empty,
+        .compression_field = .empty,
+        .format_field = .empty,
+        .extra_field = .empty,
+        .colormap = .empty,
+        .xres = .empty,
+        .yres = .empty,
+        .ref_bw_field = .empty,
+        .coefs_field = .empty,
+        .jpeg_tables = .empty,
+        .icc = .empty,
+        .xmp = .empty,
+        .has_width = false,
+        .has_height = false,
+        .next = 0,
+    };
 
     /// Either tile dimension makes a page tiled, as in libtiff; one
     /// without the other is then an error.
@@ -291,7 +343,12 @@ pub fn readIfd(in: *Input, p: *Page) Error!void {
     while (i < n) : (i += 1) {
         const e = if (in.big) try in.takeArray(20) else try in.takeArray(12);
         const tag = std.mem.readInt(u16, e[0..2], in.endian);
-        var f: Field = .{ .type = std.mem.readInt(u16, e[2..4], in.endian) };
+        var f: Field = .{
+            .type = std.mem.readInt(u16, e[2..4], in.endian),
+            .count = 0,
+            .at = null,
+            .raw = @splat(0),
+        };
         const inline_len: u8 = if (in.big) 8 else 4;
         f.count = if (in.big) std.mem.readInt(u64, e[4..12], in.endian) else std.mem.readInt(u32, e[4..8], in.endian);
         const value = if (in.big) e[12..20] else e[8..12];
@@ -478,9 +535,9 @@ fn sampleKind(v: u16) Error!SampleKind {
 pub const Values = struct {
     /// BitsPerSample, SampleFormat, ExtraSamples: what the layout and the
     /// native format depend on.
-    layout: bool = true,
+    layout: bool,
     /// The color map, YCbCr fields, and the metadata.
-    rest: bool = false,
+    rest: bool,
 };
 
 /// Reads the values stored outside the IFD, in the order they are in the
@@ -538,7 +595,12 @@ pub fn loadValues(
             // needs is then missing. The reader stopped somewhere past the
             // value, so the next move seeks.
             if (!optional or e != error.Truncated) return e;
-            item.field.* = .{};
+            item.field.* = .{
+                .type = 0,
+                .count = 0,
+                .at = null,
+                .raw = @splat(0),
+            };
             in.pos = std.math.maxInt(u64);
         };
     }
@@ -558,7 +620,13 @@ fn loadValue(
     const f = field.*;
     // Inline values are read through a reader of their own.
     var raw: Io.Reader = .fixed(&field.raw);
-    var inline_in: Input = .{ .r = &raw, .seeker = null, .endian = in.endian, .big = in.big };
+    var inline_in: Input = .{
+        .r = &raw,
+        .seeker = null,
+        .endian = in.endian,
+        .big = in.big,
+        .pos = 0,
+    };
     const src = if (f.at) |at| blk: {
         const skippable = switch (kind) {
             .icc, .xmp, .xres, .yres => true,
@@ -606,7 +674,12 @@ fn loadValue(
             };
             if (!int_type or f.count % 3 != 0) {
                 // Ignored, as libtiff ignores it.
-                field.* = .{};
+                field.* = .{
+                    .type = 0,
+                    .count = 0,
+                    .at = null,
+                    .raw = @splat(0),
+                };
                 return;
             }
             if (f.count > 3 * 256) {
@@ -627,7 +700,12 @@ fn loadValue(
                     };
                     colormap[c][i] = std.math.cast(u16, v orelse 0) orelse 0;
                     if (v == null or v.? > 0xffff) {
-                        field.* = .{};
+                        field.* = .{
+                            .type = 0,
+                            .count = 0,
+                            .at = null,
+                            .raw = @splat(0),
+                        };
                         return;
                     }
                 }
@@ -647,7 +725,12 @@ fn loadValue(
         .icc, .xmp => {
             const blob_kind: decode.Blob.Kind = if (kind == .icc) .icc else .xmp;
             const len = f.len() orelse return error.BadHeader;
-            const blob: decode.Blob = .{ .kind = blob_kind, .offset = f.at orelse return, .len = len };
+            const blob: decode.Blob = .{
+                .kind = blob_kind,
+                .offset = f.at orelse return,
+                .len = len,
+                .encoding = .raw,
+            };
             if (blob_kind == .icc) metadata.icc = blob else metadata.xmp = blob;
             const s = sink orelse return;
             var at: u64 = 0;
@@ -742,17 +825,41 @@ pub fn density(p: *const Page) ?decode.Density {
 
 test "header" {
     var r: Io.Reader = .fixed("II*\x00\x08\x00\x00\x00");
-    var in: Input = .{ .r = &r, .seeker = null };
+    var in: Input = .{
+        .r = &r,
+        .seeker = null,
+        .pos = 0,
+        .endian = .little,
+        .big = false,
+    };
     const h = try readHeader(&in);
     try testing.expectEqual(.{ Endian.little, false, 8 }, .{ h.endian, h.big, h.first });
     r = .fixed("MM\x00\x2b\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10");
-    in = .{ .r = &r, .seeker = null };
+    in = .{
+        .r = &r,
+        .seeker = null,
+        .pos = 0,
+        .endian = .little,
+        .big = false,
+    };
     const b = try readHeader(&in);
     try testing.expectEqual(.{ Endian.big, true, 16 }, .{ b.endian, b.big, b.first });
     r = .fixed("MM\x00\x2b\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10");
-    in = .{ .r = &r, .seeker = null };
+    in = .{
+        .r = &r,
+        .seeker = null,
+        .pos = 0,
+        .endian = .little,
+        .big = false,
+    };
     try testing.expectError(error.BadHeader, readHeader(&in));
     r = .fixed("IM*\x00\x08\x00\x00\x00");
-    in = .{ .r = &r, .seeker = null };
+    in = .{
+        .r = &r,
+        .seeker = null,
+        .pos = 0,
+        .endian = .little,
+        .big = false,
+    };
     try testing.expectError(error.BadSignature, readHeader(&in));
 }

@@ -19,6 +19,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const brotli = @import("compress").brotli;
 
@@ -48,14 +49,14 @@ pub const App = struct {
     type: AppType,
     /// The marker's bytes after 0xFF: its type, length, and contents.
     size: u32,
-    data: []u8 = &.{},
+    data: []u8,
 };
 
 /// A run of bytes from the Brotli stream: a COM marker after 0xFF, bytes
 /// between markers, or the bytes after EOI.
 pub const Piece = struct {
     size: u32,
-    data: []u8 = &.{},
+    data: []u8,
 };
 
 pub const Quant = struct {
@@ -148,9 +149,9 @@ pub const Jbrd = struct {
 /// is empty. Each allocation counts its worst alignment, so a count holds
 /// for any base address.
 pub const Mem = struct {
-    buf: []u8 = &.{},
-    counting: bool = false,
-    used: usize = 0,
+    buf: []u8,
+    counting: bool,
+    used: usize,
 
     pub fn alloc(m: *Mem, comptime T: type, n: usize) Error![]T {
         const bytes = std.math.mul(usize, n, @sizeOf(T)) catch return error.BadJbrd;
@@ -165,19 +166,32 @@ pub const Mem = struct {
         const p: [*]T = @ptrCast(@alignCast(m.buf.ptr + start));
         return p[0..n];
     }
+
+    /// The all-default value: nothing set.
+    pub const empty: Mem = .{
+        .buf = &.{},
+        .counting = false,
+        .used = 0,
+    };
 };
 
 /// LSB-first bits from at most `left` bytes of a reader.
 pub const Bits = struct {
     r: *Io.Reader,
     left: u64,
-    buf: u64 = 0,
-    n: u7 = 0,
+    buf: u64,
+    n: u7,
     /// Bits consumed.
-    pos: u64 = 0,
+    pos: u64,
 
     pub fn init(r: *Io.Reader, len: u64) Bits {
-        return .{ .r = r, .left = len };
+        return .{
+            .r = r,
+            .left = len,
+            .buf = 0,
+            .n = 0,
+            .pos = 0,
+        };
     }
 
     fn fill(b: *Bits) Error!void {
@@ -206,7 +220,7 @@ pub const Bits = struct {
     }
 
     pub fn bits(b: *Bits, n: u6) Error!u32 {
-        std.debug.assert(n <= 32);
+        assert(n <= 32);
         if (n == 0) return 0;
         if (b.n < n) {
             try b.fill();
@@ -320,7 +334,11 @@ pub fn read(b: *Bits, mem: *Mem) Error!Jbrd {
         if (t > 3) return error.BadJbrd;
         const size = try b.bits(16) + 1;
         if (size < 3) return error.BadJbrd;
-        var app: App = .{ .type = @enumFromInt(t), .size = size };
+        var app: App = .{
+            .type = @enumFromInt(t),
+            .size = size,
+            .data = &.{},
+        };
         // The contents of the known types are built here, at write time.
         if (app.type != .unknown) app.data = try mem.alloc(u8, size);
         switch (app.type) {
@@ -346,7 +364,10 @@ pub fn read(b: *Bits, mem: *Mem) Error!Jbrd {
     for (0..ncom) |i| {
         const size = try b.bits(16) + 1;
         if (size < 3) return error.BadJbrd;
-        if (!mem.counting) j.coms[i] = .{ .size = size };
+        if (!mem.counting) j.coms[i] = .{
+            .size = size,
+            .data = &.{},
+        };
         payload += size;
     }
 
@@ -489,10 +510,16 @@ pub fn read(b: *Bits, mem: *Mem) Error!Jbrd {
     j.inter_marker = try mem.alloc(Piece, ninter);
     for (0..ninter) |i| {
         const size = try b.bits(16);
-        if (!mem.counting) j.inter_marker[i] = .{ .size = size };
+        if (!mem.counting) j.inter_marker[i] = .{
+            .size = size,
+            .data = &.{},
+        };
         payload += size;
     }
-    j.tail = .{ .size = try b.u32Field(tail_dist) };
+    j.tail = .{
+        .size = try b.u32Field(tail_dist),
+        .data = &.{},
+    };
     payload += j.tail.size;
 
     j.padding = null;
@@ -548,7 +575,7 @@ fn checkTables(j: *const Jbrd) Error!void {
 /// markers of no known type, the COM markers, the inter-marker data, and
 /// the tail at their bytes. The stream must end at the box's last byte.
 pub fn split(j: *Jbrd, compressed: []const u8, out: []u8, buffer: *BrotliBuffer) Error!void {
-    std.debug.assert(out.len == j.payload_len);
+    assert(out.len == j.payload_len);
     try decompressExact(compressed, out, buffer);
     var at: usize = 0;
     for (j.apps) |*a| if (a.type == .unknown) {
@@ -600,9 +627,9 @@ pub const Image = struct {
     coefs: [3][]const i16,
     /// The codestream's ICC profile, the `Exif` box's contents (with its
     /// 4-byte TIFF header offset), and the `xml ` box's.
-    icc: []const u8 = &.{},
-    exif: ?[]const u8 = null,
-    xmp: ?[]const u8 = null,
+    icc: []const u8,
+    exif: ?[]const u8,
+    xmp: ?[]const u8,
 
     fn maxH(img: *const Image, n: usize) u32 {
         var m: u32 = 1;
@@ -1402,14 +1429,22 @@ test "counting matches parsing" {
 
     var r: Io.Reader = .fixed(bytes);
     var b: Bits = .init(&r, bytes.len);
-    var count: Mem = .{ .counting = true };
+    var count: Mem = .{
+        .counting = true,
+        .buf = &.{},
+        .used = 0,
+    };
     const c = try read(&b, &count);
     try testing.expectEqual(@as(u64, 0), c.payload_len);
 
     var mem_buf: [4096]u8 = undefined;
     r = .fixed(bytes);
     b = .init(&r, bytes.len);
-    var mem: Mem = .{ .buf = &mem_buf };
+    var mem: Mem = .{
+        .buf = &mem_buf,
+        .counting = false,
+        .used = 0,
+    };
     const j = try read(&b, &mem);
     try testing.expect(mem.used <= count.used);
     try testing.expectEqualSlices(u8, &.{ 0xdb, 0xc0, 0xc4, 0xda, 0xd9 }, j.markers);
@@ -1432,7 +1467,11 @@ test "a sequential scan codes the whole block whatever band it stores" {
         var r: Io.Reader = .fixed(bw.bytes());
         var b: Bits = .init(&r, bw.bytes().len);
         var mem_buf: [4096]u8 = undefined;
-        var mem: Mem = .{ .buf = &mem_buf };
+        var mem: Mem = .{
+            .buf = &mem_buf,
+            .counting = false,
+            .used = 0,
+        };
         var j = try read(&b, &mem);
         const coefs: [64]i16 = @splat(0);
         const img: Image = .{
@@ -1442,6 +1481,9 @@ test "a sequential scan codes the whole block whatever band it stores" {
             .v = .{ 1, 1, 1 },
             .quant = @splat(@splat(1)),
             .coefs = .{ &coefs, &.{}, &.{} },
+            .icc = &.{},
+            .exif = null,
+            .xmp = null,
         };
         var w: Io.Writer = .fixed(&outs[i]);
         try write(&w, &j, &img, &.{});

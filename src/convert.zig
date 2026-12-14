@@ -39,6 +39,7 @@
 const std = @import("std");
 const testing = std.testing;
 const builtin = @import("builtin");
+const print = std.debug.print;
 
 const PixelFormat = @import("pixel.zig").PixelFormat;
 const PixelBuffer = @import("pixel.zig").PixelBuffer;
@@ -930,7 +931,7 @@ test "every SIMD path gives the general path's bytes" {
                     @memset(got, 0xAA);
                     c.run(got, &src, n);
                     testing.expectEqualSlices(u8, want[0..len], got[0..len]) catch |err| {
-                        std.debug.print("{t} from {t}, {d} pixels at offset {d}\n", .{ d, s, n, offset });
+                        print("{t} from {t}, {d} pixels at offset {d}\n", .{ d, s, n, offset });
                         return err;
                     };
                     // Nothing past the last pixel is written.

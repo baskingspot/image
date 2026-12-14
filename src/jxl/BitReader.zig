@@ -11,6 +11,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 const container = @import("container.zig");
 const Source = container.Source;
@@ -26,21 +27,29 @@ pub const Error = container.Error || error{
 
 src: Source,
 /// Unconsumed bits, the next one lowest; bits above `nbits` are zero.
-buf: u64 = 0,
-nbits: u32 = 0,
+buf: u64,
+nbits: u32,
 /// Bits consumed so far, and bytes loaded from the source.
-pos: u64 = 0,
-loaded: u64 = 0,
+pos: u64,
+loaded: u64,
 /// The byte where the current section ends, or `no_end`.
-end: u64 = no_end,
+end: u64,
 /// How many header bundles so far had extensions, which the oracle's
 /// comparison leaves out (test/oracle/jxl.zig).
-extensions: u32 = 0,
+extensions: u32,
 
 const no_end = std.math.maxInt(u64);
 
 pub fn init(r: *Io.Reader, sink: anytype) BitReader {
-    return .{ .src = .init(r, sink) };
+    return .{
+        .src = .init(r, sink),
+        .buf = 0,
+        .nbits = 0,
+        .pos = 0,
+        .loaded = 0,
+        .end = no_end,
+        .extensions = 0,
+    };
 }
 
 /// Loads bytes until at least 57 bits are buffered, the section ends (then
@@ -79,7 +88,7 @@ pub inline fn peek(br: *BitReader, n: u6) Error!u32 {
 }
 
 pub inline fn consume(br: *BitReader, n: u6) void {
-    std.debug.assert(n <= br.nbits);
+    assert(n <= br.nbits);
     br.buf >>= n;
     br.nbits -= n;
     br.pos += n;
@@ -87,7 +96,7 @@ pub inline fn consume(br: *BitReader, n: u6) void {
 
 /// Consumes `n` bits, which may be all 64 of a full buffer.
 fn consumeUpTo64(br: *BitReader, n: u32) void {
-    std.debug.assert(n <= br.nbits);
+    assert(n <= br.nbits);
     br.buf = if (n == 64) 0 else br.buf >> @intCast(n);
     br.nbits -= n;
     br.pos += n;
@@ -95,7 +104,7 @@ fn consumeUpTo64(br: *BitReader, n: u32) void {
 
 /// Reads `n` bits, at most 32.
 pub inline fn bits(br: *BitReader, n: u6) Error!u32 {
-    std.debug.assert(n <= 32);
+    assert(n <= 32);
     if (n == 0) return 0;
     const v = try br.peek(n);
     br.consume(n);
@@ -203,7 +212,7 @@ pub fn skipBits(br: *BitReader, n_in: u64) Error!void {
 /// Starts a section of `len` bytes at the current position, which is
 /// byte-aligned.
 pub fn beginSection(br: *BitReader, len: u64) Error!void {
-    std.debug.assert(br.pos % 8 == 0);
+    assert(br.pos % 8 == 0);
     br.end = std.math.add(u64, br.pos / 8, len) catch return error.BadHeader;
 }
 

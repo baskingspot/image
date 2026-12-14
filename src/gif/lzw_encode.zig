@@ -14,6 +14,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
+const assert = std.debug.assert;
 
 pub const max_codes = 4096;
 
@@ -38,22 +39,22 @@ pub const Encoder = struct {
     enc_next: u16,
     dec_next: u16,
     /// Codes written since the last clear code.
-    since_clear: u16 = 0,
+    since_clear: u16,
     /// The code of the string matched so far, or -1 before the first index.
-    prefix: i32 = -1,
-    acc: u64 = 0,
-    nbits: u7 = 0,
-    block: [255]u8 = undefined,
-    block_len: u8 = 0,
+    prefix: i32,
+    acc: u64,
+    nbits: u7,
+    block: [255]u8,
+    block_len: u8,
 
     /// Starts a frame's data: writes its minimum code size, `min_bits`
     /// (2 to 8), and a clear code. `table` has a power of two of slots,
     /// at least `tableLen` of the frame's pixels.
     pub fn init(out: *Io.Writer, table: []u32, min_bits: u4) Io.Writer.Error!Encoder {
-        std.debug.assert(min_bits >= 2);
-        std.debug.assert(min_bits <= 8);
-        std.debug.assert(std.math.isPowerOfTwo(table.len));
-        std.debug.assert(table.len >= 64);
+        assert(min_bits >= 2);
+        assert(min_bits <= 8);
+        assert(std.math.isPowerOfTwo(table.len));
+        assert(table.len >= 64);
         const clear = @as(u16, 1) << min_bits;
         var e: Encoder = .{
             .out = out,
@@ -63,6 +64,12 @@ pub const Encoder = struct {
             .clear = clear,
             .enc_next = clear + 2,
             .dec_next = clear + 2,
+            .since_clear = 0,
+            .prefix = -1,
+            .acc = 0,
+            .nbits = 0,
+            .block = undefined,
+            .block_len = 0,
         };
         vfill(u32, table, 0);
         try out.writeByte(min_bits);

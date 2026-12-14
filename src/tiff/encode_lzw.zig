@@ -13,6 +13,8 @@
 const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+const assert = std.debug.assert;
+const Io = std.Io;
 
 const clear = 256;
 const eoi = 257;
@@ -53,7 +55,7 @@ pub fn bound(n: usize) usize {
 /// Writes `src` as one LZW stream to `dst`, which holds at least
 /// `bound(src.len)` bytes, and returns its length.
 pub fn encode(s: *State, src: []const u8, dst: []u8) usize {
-    std.debug.assert(dst.len >= bound(src.len));
+    assert(dst.len >= bound(src.len));
     var out: Bits = .{ .dst = dst };
     s.reset();
     out.put(clear, 9);
@@ -142,7 +144,7 @@ fn roundTrip(s: *State, data: []const u8) !void {
     const z = try gpa.alloc(u8, bound(data.len));
     defer gpa.free(z);
     const n = encode(s, data, z);
-    var r: std.Io.Reader = .fixed(z[0..n]);
+    var r: Io.Reader = .fixed(z[0..n]);
     const work = try gpa.alloc(u8, lzw.work_len);
     defer gpa.free(work);
     var d: lzw.Decoder = .init(&r, work, false);

@@ -4,6 +4,8 @@
 //! (docs/slop/results/memset-20261103.md).
 
 const std = @import("std");
+const assert = std.debug.assert;
+const testing = std.testing;
 
 /// Sets every element of `dst` to `value`, a vector at a time. Keep
 /// `@memset` for fills of a few hundred bytes at most: LLVM writes a
@@ -14,7 +16,7 @@ pub fn fill(comptime T: type, dst: []T, value: T) void {
     const lanes = comptime @min(std.simd.suggestVectorLength(T) orelse 1, 32 / @sizeOf(T));
     if (lanes == 1 or dst.len < lanes) return @memset(dst, value);
     const V = @Vector(lanes, T);
-    comptime std.debug.assert(@sizeOf(V) == @sizeOf([lanes]T));
+    comptime assert(@sizeOf(V) == @sizeOf([lanes]T));
     const v: V = @splat(value);
     var i: usize = 0;
     while (i + lanes <= dst.len) : (i += lanes) store(V, dst[i..][0..lanes], v);
@@ -44,7 +46,7 @@ test fill {
                 fill(T, buf[start + 1 ..][0..len], value);
                 for (buf, 0..) |b, i| {
                     const inside = i > start and i <= start + len;
-                    try std.testing.expectEqual(if (inside) value else guard, b);
+                    try testing.expectEqual(if (inside) value else guard, b);
                 }
             }
         }

@@ -30,6 +30,7 @@ pub const min_buffer_len = 64;
 /// an error before the decoder writes pixels or uses work memory, so a
 /// caller that sizes buffers from `Config` never allocates more than these
 /// allow.
+// ast-grep-ignore: public-struct-field-default -- options bag: the limit policy, one knob lowered
 pub const Limits = struct {
     max_width: u32 = 0xFF_FFFF,
     max_height: u32 = 0xFF_FFFF,
@@ -69,6 +70,7 @@ pub const Limits = struct {
 /// Options every decoder takes. A format with more options has its own
 /// `Options` with `limits` and `blob_sink`, `seeker` if it can move back,
 /// and its own after them; `image.Decoder` passes on the fields it has.
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one field
 pub const Options = struct {
     limits: Limits = .{},
     /// Receives the bytes of each metadata blob (ICC profile, EXIF, XMP) as
@@ -158,19 +160,19 @@ pub const Config = struct {
     /// The number of frames, or null when the header does not say, or says
     /// more than `Limits.max_frames`, which then counts frames as they are
     /// reached.
-    frame_count: ?u32 = null,
+    frame_count: ?u32,
     /// How many times an animation plays (0: forever), or null for a
     /// still image.
-    loop_count: ?u32 = null,
+    loop_count: ?u32,
     /// Bytes of work memory `decodeFrame` needs.
-    work_len: usize = 0,
+    work_len: usize,
     /// Whether the header promises every pixel is opaque.
-    is_opaque: bool = false,
+    is_opaque: bool,
     /// The background color the file names, straight RGBA, if any.
-    background: ?[4]u8 = null,
+    background: ?[4]u8,
     /// What the decoder found before the first frame. What follows the
     /// frames updates this and `background` in `image.Decoder.finalConfig`.
-    metadata: Metadata = .{},
+    metadata: Metadata,
 };
 
 /// The flick, 1 / 705,600,000 of a second, divides every common frame
@@ -180,20 +182,20 @@ pub const flicks_per_second = 705_600_000;
 /// One frame, from `decodeFrame`.
 pub const Frame = struct {
     /// 0 for the first frame.
-    index: u32 = 0,
+    index: u32,
     /// The region of the canvas this frame wrote.
-    x: u32 = 0,
-    y: u32 = 0,
+    x: u32,
+    y: u32,
     width: u32,
     height: u32,
     /// How long to show this frame, in flicks; 0 for a still image.
-    duration: u64 = 0,
+    duration: u64,
     /// What to do with this frame's region before the next frame.
-    disposal: Disposal = .none,
+    disposal: Disposal,
     /// How this frame was combined with the canvas.
-    blend: Blend = .src,
+    blend: Blend,
     /// Whether every pixel in the region is opaque.
-    is_opaque: bool = false,
+    is_opaque: bool,
 
     pub const Disposal = enum {
         /// Leave the frame on the canvas.
@@ -215,44 +217,62 @@ pub const Frame = struct {
 /// Metadata a decoder reports and never applies.
 pub const Metadata = struct {
     /// From EXIF (see `exif.orientation`) or the format's own field.
-    orientation: Orientation = .top_left,
+    orientation: Orientation,
     /// The transfer function the file names, if any. A plain power law is
     /// `gamma` instead.
-    transfer: ?Transfer = null,
+    transfer: ?Transfer,
     /// The file's gamma times 100,000, if any: the exponent that encoded
     /// linear light, so 45455 is 1/2.2 (PNG gAMA, a JPEG XL gamma, TGA's
     /// extension area). PNG may state it beside an sRGB `transfer`.
-    gamma: ?u32 = null,
+    gamma: ?u32,
     /// CIE 1931 xy chromaticities of the red, green, and blue primaries
     /// and the white point, in that order (PNG cHRM, JPEG XL's color
     /// encoding).
-    primaries: ?[8]f32 = null,
+    primaries: ?[8]f32,
     /// The luminance in nits (cd/m²) that a sample of 1.0 stands for, as
     /// JPEG XL states it for HDR images.
-    intensity_target: ?f32 = null,
+    intensity_target: ?f32,
     /// The ITU-T H.273 code points the file states (PNG cICP), as stored.
     /// They take precedence over an ICC profile, `gamma`, and the other
     /// color chunks: `transfer`, `gamma`, and `primaries` then come from
     /// them alone, and are null for code points they cannot name. `icc` is
     /// still reported beside them, though they, not it, describe the
     /// pixels.
-    cicp: ?Cicp = null,
+    cicp: ?Cicp,
     /// The display the image was mastered on (PNG mDCV).
-    mastering_display: ?MasteringDisplay = null,
+    mastering_display: ?MasteringDisplay,
     /// The brightest pixel and brightest frame average (PNG cLLI).
-    content_light_level: ?ContentLightLevel = null,
+    content_light_level: ?ContentLightLevel,
     /// The file carries a JPEG XL `jbrd` box: the original JPEG can be
     /// rebuilt with `image.jxl.JpegReconstructor`.
-    jpeg_reconstruction: bool = false,
+    jpeg_reconstruction: bool,
     /// The JPEG carries an HDR gain map as a second image (Ultra HDR,
     /// Adobe's gain map, or ISO 21496-1), which is neither decoded nor
     /// applied: the pixels are the base image's.
-    gain_map: bool = false,
-    density: ?Density = null,
+    gain_map: bool,
+    density: ?Density,
     /// The embedded ICC profile. A `cicp` beside it takes precedence.
-    icc: ?Blob = null,
-    exif: ?Blob = null,
-    xmp: ?Blob = null,
+    icc: ?Blob,
+    exif: ?Blob,
+    xmp: ?Blob,
+
+    /// Everything unset: no color, no blobs, and the first orientation.
+    pub const empty: Metadata = .{
+        .orientation = .top_left,
+        .transfer = null,
+        .gamma = null,
+        .primaries = null,
+        .intensity_target = null,
+        .cicp = null,
+        .mastering_display = null,
+        .content_light_level = null,
+        .jpeg_reconstruction = false,
+        .gain_map = false,
+        .density = null,
+        .icc = null,
+        .exif = null,
+        .xmp = null,
+    };
 
     /// ITU-T H.273's video signal type code points.
     pub const Cicp = struct {
@@ -352,7 +372,7 @@ pub const Blob = struct {
     /// blob's end is still passing the blob to the sink. A `Blob` in
     /// `Metadata` always has it.
     len: ?u64,
-    encoding: Encoding = .raw,
+    encoding: Encoding,
 
     pub const Kind = enum { icc, exif, xmp };
     pub const Encoding = enum { raw, zlib, brotli };
@@ -392,11 +412,21 @@ test "limits" {
 }
 
 test "a blob ends on its last piece, known only there or all along" {
-    const known: Blob = .{ .kind = .icc, .offset = 10, .len = 5 };
+    const known: Blob = .{
+        .kind = .icc,
+        .offset = 10,
+        .len = 5,
+        .encoding = .raw,
+    };
     try testing.expect(!known.endsAt(0, 3));
     try testing.expect(known.endsAt(3, 2));
     try testing.expect(known.endsAt(5, 0));
-    var late: Blob = .{ .kind = .xmp, .offset = 10, .len = null };
+    var late: Blob = .{
+        .kind = .xmp,
+        .offset = 10,
+        .len = null,
+        .encoding = .raw,
+    };
     try testing.expect(!late.endsAt(0, 5));
     late.len = 5;
     try testing.expect(late.endsAt(5, 0));

@@ -174,6 +174,16 @@ pub const Decoder = struct {
                 }
             }
         }
-        return .{ .width = dst.width, .height = dst.height };
+        return .{
+            .width = dst.width,
+            .height = dst.height,
+            .index = 0,
+            .x = 0,
+            .y = 0,
+            .duration = 0,
+            .disposal = .none,
+            .blend = .src,
+            .is_opaque = false,
+        };
     }
 };

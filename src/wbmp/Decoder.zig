@@ -27,9 +27,9 @@ pub const Error = decode.Error;
 
 reader: *Io.Reader,
 options: Options,
-state: State = .start,
-width: u32 = 0,
-height: u32 = 0,
+state: State,
+width: u32,
+height: u32,
 /// The error that stopped the decoder, returned again by later calls.
 err: ?Error = null,
 
@@ -39,7 +39,13 @@ const State = enum { start, config, done };
 /// `image.min_buffer_len` bytes. The decoder reads nothing until
 /// `decodeConfig` or `decodeFrame`.
 pub fn init(reader: *Io.Reader, options: Options) Decoder {
-    return .{ .reader = reader, .options = options };
+    return .{
+        .reader = reader,
+        .options = options,
+        .state = .start,
+        .width = 0,
+        .height = 0,
+    };
 }
 
 /// Reads the header. The native format is `gray8`, every pixel 0 or 255.
@@ -56,6 +62,10 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
         .native = .gray8,
         .frame_count = 1,
         .is_opaque = true,
+        .loop_count = null,
+        .work_len = 0,
+        .background = null,
+        .metadata = .empty,
     };
 }
 
@@ -71,7 +81,17 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (dst.width != d.width or dst.height != d.height) return error.SizeMismatch;
     d.pixels(dst) catch |e| return d.fail(e);
     d.state = .done;
-    return .{ .width = d.width, .height = d.height, .is_opaque = true };
+    return .{
+        .width = d.width,
+        .height = d.height,
+        .is_opaque = true,
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
 }
 
 fn fail(d: *Decoder, e: Error) Error {

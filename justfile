@@ -57,6 +57,7 @@ test-be: cache-guard
 [group("lint")]
 lint:
     ziglint
+    baskingspot-lint src
     zig fmt --check {{ zig_sources }}
     test -z "$(gofmt -l bench/go)"
     cargo fmt --check --manifest-path bench/rust/Cargo.toml

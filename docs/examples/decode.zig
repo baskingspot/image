@@ -118,13 +118,21 @@ fn blinkingApng(gpa: std.mem.Allocator) ![]u8 {
     var dot: [2 * 2 * 4]u8 = @splat(0);
     for (0..4) |i| dot[i * 4 + 3] = 255;
     const frames = [_]image.png.AnimationFrame{
-        .{ .pixels = try .init(&full, .rgba8, 8, 8), .duration = image.flicks_per_second / 2 },
+        .{
+            .pixels = try .init(&full, .rgba8, 8, 8),
+            .x = 0,
+            .y = 0,
+            .duration = image.flicks_per_second / 2,
+            .disposal = .none,
+            .blend = .src,
+        },
         .{
             .pixels = try .init(&dot, .rgba8, 2, 2),
             .x = 3,
             .y = 3,
             .duration = image.flicks_per_second / 2,
             .disposal = .background,
+            .blend = .src,
         },
     };
     const work = try gpa.alloc(u8, image.png.workLen(.{}, 8, 8).?);

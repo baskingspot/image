@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const assert = std.debug.assert;
 
 const Arena = @This();
 
@@ -14,12 +15,12 @@ pub const Error = error{
 };
 
 buf: []u8,
-used: usize = 0,
+used: usize,
 /// The most ever used, for measuring the bound.
-peak: usize = 0,
+peak: usize,
 
 pub fn init(buf: []u8) Arena {
-    return .{ .buf = buf };
+    return .{ .buf = buf, .used = 0, .peak = 0 };
 }
 
 pub fn alloc(a: *Arena, comptime T: type, n: usize) Error![]T {
@@ -47,7 +48,7 @@ pub fn mark(a: *const Arena) usize {
 }
 
 pub fn release(a: *Arena, m: usize) void {
-    std.debug.assert(m <= a.used);
+    assert(m <= a.used);
     a.used = m;
 }
 

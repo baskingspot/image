@@ -7,10 +7,13 @@ const std = @import("std");
 /// Allocates from `buf`, aligning each slice by address.
 pub const Bump = struct {
     buf: []u8,
-    used: usize = 0,
+    used: usize,
 
     pub fn init(buf: []u8) Bump {
-        return .{ .buf = buf };
+        return .{
+            .buf = buf,
+            .used = 0,
+        };
     }
 
     pub fn alloc(b: *Bump, comptime T: type, n: usize) error{WorkTooSmall}![]T {

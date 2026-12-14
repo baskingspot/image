@@ -20,6 +20,8 @@ const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
 const Decoder = @import("Decoder.zig");
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
+// ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
 pub const EncodeOptions = struct {
     /// The header's colorspace byte: 1 for `linear` (all channels
     /// linear), and 0, sRGB with linear alpha, for any other transfer,
