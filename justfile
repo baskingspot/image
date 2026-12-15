@@ -123,12 +123,14 @@ fuzz-zig N="1M": cache-guard
     fi
     exit "$status"
 
-[doc("The scheduled fuzz run (.github/workflows/fuzz.yml), not a push gate: the fetched suites, `just fuzz SECONDS` (N in all or N/target each), and 100K inputs on Zig's fuzzer")]
+# 1K per target, not more: the 240s-per-target run already takes about 110 of
+# the job's 180 minutes, and 100K per target never finished a nightly run.
+[doc("The scheduled fuzz run (.github/workflows/fuzz.yml), not a push gate: the fetched suites, `just fuzz SECONDS` (N in all or N/target each), and 1K inputs per target on Zig's fuzzer")]
 [group("fuzz")]
 fuzz-scheduled SECONDS="240/target":
     just corpus qoi-test-images
     just fuzz {{ SECONDS }}
-    just fuzz-zig 100K
+    just fuzz-zig 1K
 
 [doc("Build the C oracle, zig-out/bin/image-oracle, linking what test/oracle/formats.def names")]
 [group("oracle")]
