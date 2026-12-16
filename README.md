@@ -80,7 +80,7 @@ image builds with Zig 0.16 only.
 just ci
 ```
 
-`nix develop` provides the toolchain, the reference libraries, the comparison
+Direnv loads the dev shell, which provides the toolchain, the reference libraries, the comparison
 arms, and the site tools. `just ci` runs what CI runs: the tests and the
 guide's examples in Debug and ReleaseSafe and on a big-endian target, each
 fuzz target over its seeds, the linters, the differential comparison against
