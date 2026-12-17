@@ -41,8 +41,6 @@ const Shared = struct {
     choice: u64,
     len: u32,
     data: [max_input]u8,
-    /// The property a child found violated, as an error name.
-    finding: [64]u8,
 };
 
 const Kind = enum { crash, hang, property };
@@ -139,9 +137,11 @@ fn Runner(comptime T: type) type {
 
         fn run(seconds: u64, seed: u64, out: []const u8) !u32 {
             shared = try mapShared();
+            defer _ = linux.munmap(@ptrCast(shared), @sizeOf(Shared));
             shared.heartbeat = 0;
-            shared.inputs = 0;
-            corpus = try loadCorpus();
+            var arena = std.heap.ArenaAllocator.init(gpa);
+            defer arena.deinit();
+            corpus = try loadCorpus(arena.allocator());
             const dir = try gpa.print("{s}/{s}", .{ out, T.name });
             try std.Io.Dir.cwd().createDirPath(io, dir);
             const log_path = try gpa.printSentinel("{s}/child.log", .{dir}, 0);
@@ -154,6 +154,7 @@ fn Runner(comptime T: type) type {
             while (nowMs() < deadline) {
                 // Each child starts from its own seed, so a restart after a
                 // finding goes on to new inputs.
+                shared.inputs = 0;
                 const pid = try spawn(log_path, null, seed +% restarts, deadline);
                 const status = wait(pid);
                 done += shared.inputs;
@@ -161,6 +162,7 @@ fn Runner(comptime T: type) type {
                 restarts += 1;
                 findings += 1;
                 const input = try gpa.dupe(u8, shared.data[0..shared.len]);
+                defer gpa.free(input);
                 try record(dir, log_path, kind, input, shared.choice);
                 if (findings == max_findings) {
                     std.debug.print("fuzz {s}: stopping after {d} findings\n", .{ T.name, findings });
@@ -172,11 +174,11 @@ fn Runner(comptime T: type) type {
             return findings;
         }
 
-        fn loadCorpus() ![]const []const u8 {
+        fn loadCorpus(alloc: std.mem.Allocator) ![]const []const u8 {
             var list: std.ArrayList([]const u8) = .empty;
-            for (T.seeds) |s| try list.append(gpa, s);
-            const loaded = try targets.harness.loadCorpus(gpa, io, &T.corpus, &T.extensions, max_input);
-            try list.appendSlice(gpa, loaded.files);
+            try list.appendSlice(alloc, &T.seeds);
+            const loaded = try targets.harness.loadCorpus(alloc, io, &T.corpus, &T.extensions, max_input);
+            try list.appendSlice(alloc, loaded.files);
             return list.items;
         }
 
@@ -200,8 +202,6 @@ fn Runner(comptime T: type) type {
 
         fn runOne(input: []const u8, choice: u64) void {
             T.check(input, choice) catch |e| {
-                const msg = std.mem.print(&shared.finding, "{t}", .{e}) catch "?";
-                shared.finding[msg.len] = 0;
                 std.debug.print("property: {t}\n", .{e});
                 linux.exit_group(3);
             };
@@ -282,9 +282,10 @@ fn Runner(comptime T: type) type {
         }
 
         /// Writes the input, its description, and a minimized input.
-        fn record(dir: []const u8, log_path: [:0]const u8, kind: Kind, input: []const u8, choice: u64) !void {
+        fn record(dir: []const u8, log_path: [:0]const u8, kind: Kind, input: []u8, choice: u64) !void {
             const log = readLog(log_path);
-            const sig = try gpa.dupe(u8, signature(log));
+            defer gpa.free(log);
+            const sig = signature(log);
             const hash = std.hash.Wyhash.hash(0, input) % 1_000_000;
             const base = try gpa.print("{s}/{t}-{d}", .{ dir, kind, hash });
             std.debug.print("FINDING: {t} ({s}), {d} bytes, choice {d}: {s}.input\n", .{
@@ -307,9 +308,11 @@ fn Runner(comptime T: type) type {
 
         /// Removes runs of bytes, halving the run length down to one, while
         /// the input still fails the same way. Each try runs in a fresh
-        /// child.
-        fn minimize(dir: []const u8, kind: Kind, sig: []const u8, input: []const u8, choice: u64) ![]const u8 {
+        /// child. The original is on disk; keep the best reduction in
+        /// `input` and reuse the child's input buffer for each trial.
+        fn minimize(dir: []const u8, kind: Kind, sig: []const u8, input: []u8, choice: u64) ![]const u8 {
             const log_path = try gpa.printSentinel("{s}/minimize.log", .{dir}, 0);
+            defer gpa.free(log_path);
             var best = input;
             const stop = nowMs() + 60_000;
             var chunk: usize = @max(1, best.len / 2);
@@ -317,8 +320,13 @@ fn Runner(comptime T: type) type {
                 var at: usize = 0;
                 while (at < best.len and nowMs() < stop) {
                     const end = @min(best.len, at + chunk);
-                    const candidate = try std.mem.concat(gpa, u8, &.{ best[0..at], best[end..] });
-                    if (try still(log_path, candidate, choice, kind, sig)) best = candidate else at = end;
+                    const candidate = shared.data[0 .. at + best.len - end];
+                    @memcpy(candidate[0..at], best[0..at]);
+                    @memcpy(candidate[at..], best[end..]);
+                    if (try still(log_path, candidate, choice, kind, sig)) {
+                        best = best[0..candidate.len];
+                        @memcpy(best, candidate);
+                    } else at = end;
                 }
                 if (chunk == 1) break;
                 chunk /= 2;
@@ -331,7 +339,11 @@ fn Runner(comptime T: type) type {
             shared.len = @intCast(input.len);
             const pid = try spawn(log_path, input, 0, 0);
             const got = kindOf(wait(pid)) orelse return false;
-            return got == kind and (kind == .hang or std.mem.eql(u8, signature(readLog(log_path)), sig));
+            if (got != kind) return false;
+            if (kind == .hang) return true;
+            const log = readLog(log_path);
+            defer gpa.free(log);
+            return std.mem.eql(u8, signature(log), sig);
         }
     };
 }
