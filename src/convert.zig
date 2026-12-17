@@ -802,21 +802,25 @@ fn narrowAll(dst: []u8, src: []const u8, n: usize) void {
 /// 8-bit samples to 16, same layout.
 fn widenAll(dst: []u8, src: []const u8, n: usize) void {
     _ = n;
+    // Multiplying an 8-bit sample by 257 duplicates its byte, on either
+    // endianness. Shuffling bytes avoids Zig 0.17's @bitCast from a u16
+    // vector to a byte array (docs/slop/results/convert-widen-20261217.md).
     const lanes = 32;
+    const mask = comptime std.simd.iota(i32, 2 * lanes) >> @splat(1);
     const count = src.len;
     var i: usize = 0;
     while (i + lanes <= count) : (i += lanes) {
-        const v: @Vector(lanes, u16) = src[i..][0..lanes].*;
-        dst[2 * i ..][0 .. 2 * lanes].* = @bitCast(v * @as(@Vector(lanes, u16), @splat(257)));
+        const v: @Vector(lanes, u8) = src[i..][0..lanes].*;
+        dst[2 * i ..][0 .. 2 * lanes].* = @shuffle(u8, v, undefined, mask);
     }
     if (i == count) return;
     if (i != 0 and disjoint(dst, src)) {
-        const v: @Vector(lanes, u16) = src[count - lanes ..][0..lanes].*;
-        dst[2 * (count - lanes) ..][0 .. 2 * lanes].* = @bitCast(v * @as(@Vector(lanes, u16), @splat(257)));
+        const v: @Vector(lanes, u8) = src[count - lanes ..][0..lanes].*;
+        dst[2 * (count - lanes) ..][0 .. 2 * lanes].* = @shuffle(u8, v, undefined, mask);
         return;
     }
     while (i < count) : (i += 1) {
-        std.mem.writeInt(u16, dst[2 * i ..][0..2], @as(u16, src[i]) * 257, native_endian);
+        dst[2 * i ..][0..2].* = .{ src[i], src[i] };
     }
 }
 
