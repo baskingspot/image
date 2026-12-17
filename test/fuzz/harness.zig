@@ -179,10 +179,7 @@ fn decodeAll(
             result.err = e;
             return result;
         } orelse return result;
-        if (result.count == limits.max_frames) {
-            result.err = error.TooManyFrames;
-            return result;
-        }
+        if (result.count == limits.max_frames) return error.TooManyFrames;
         var hash: u64 = 0;
         if (convert_to) |to| {
             const out = PixelBuffer.init(&buffers[2], to, config.width, config.height) catch unreachable;
@@ -201,11 +198,11 @@ fn decodeAll(
 /// A toy one-frame format for testing `announced`: "T", the width and
 /// height as bytes, then gray pixels. `lie` makes `decodeFrameConfig`
 /// announce a wider frame or an error for a width of 3, lose a frame on
-/// a second peek, or change the pixels `decodeFrame` writes.
+/// a second peek, ignore the frame limit, or change the pixels `decodeFrame` writes.
 /// `floats` and `float_direct` write a float
 /// format other than by converting the native pixels, the latter
 /// declaring so.
-fn FrameToy(comptime lie: enum { none, frame, err, repeat, pixels, floats, float_direct }) type {
+fn FrameToy(comptime lie: enum { none, frame, err, repeat, endless, pixels, floats, float_direct }) type {
     return struct {
         const Self = @This();
         pub const Options = image.DecodeOptions;
@@ -228,7 +225,7 @@ fn FrameToy(comptime lie: enum { none, frame, err, repeat, pixels, floats, float
                 .width = h[1],
                 .height = h[2],
                 .native = .gray8,
-                .frame_count = 1,
+                .frame_count = if (lie == .endless) null else 1,
                 .loop_count = null,
                 .work_len = 0,
                 .is_opaque = false,
@@ -270,7 +267,7 @@ fn FrameToy(comptime lie: enum { none, frame, err, repeat, pixels, floats, float
                     floats[0] += 1.0 / 1024.0;
                 }
             }
-            d.done = true;
+            d.done = lie != .endless;
             return .{
                 .index = 0,
                 .x = 0,
@@ -294,6 +291,9 @@ test announced {
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.frame), file, 0));
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.err), file, 0));
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.repeat), file, 0));
+    const over = "T\x01\x01" ++ @as([limits.max_frames + 1]u8, @splat('x'));
+    try checkDecoder(FrameToy(.endless), over[0 .. over.len - 1], 0);
+    try std.testing.expectError(error.TooManyFrames, checkDecoder(FrameToy(.endless), over, 0));
     // Announcing must not change what is decoded.
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.pixels), file, 0));
     // Other widths are announced truly.
