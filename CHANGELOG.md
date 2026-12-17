@@ -22,6 +22,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.png.encode` preserves grayscale and RGB channels for float sources instead of starting from RGBA, so black-and-white `gray_f32` can reduce to one bit per pixel.
 - `image.jxl.Decoder` reports the decoded ICC profile in `Config.metadata.icc` after reading it, even without a blob sink.
 - `image.exif.orientation` ignores directories that overlap the TIFF header.
 - `image.convert` keeps float luma within the source channel range, so valid premultiplied pixels no longer round to gray brighter than their alpha.

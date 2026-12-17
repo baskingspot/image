@@ -95,8 +95,7 @@ pub const Plan = struct {
 
 /// The base format for sources of `src`'s kind.
 pub fn baseOf(src: PixelFormat) PixelFormat {
-    if (src.sample() == .f32) return .rgba16;
-    const wide = src.sample() == .u16;
+    const wide = src.sample() != .u8;
     if (src.isGray()) {
         if (src.hasAlpha()) return if (wide) .gray_alpha16 else .gray_alpha8;
         return if (wide) .gray16 else .gray8;
@@ -603,6 +602,11 @@ test "the plan is the fewest bits per pixel" {
     var p = try testPlan(.gray8, &.{ 0, 255, 255, 0 }, 2);
     try testing.expectEqual(ColorType.gray, p.color);
     try testing.expectEqual(1, p.depth);
+    const bw = [_]f32{ 0, 1, 1, 0 };
+    p = try testPlan(.gray_f32, std.mem.sliceAsBytes(&bw), 2);
+    try testing.expectEqual(ColorType.gray, p.color);
+    try testing.expectEqual(1, p.depth);
+    try testing.expectEqual(PixelFormat.rgb16, baseOf(.rgb_f32));
     // RGB that is gray, on the 4-bit grid: gray, which a palette of its
     // 16 colors ties.
     var grid: [16 * 3]u8 = undefined;
