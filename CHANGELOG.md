@@ -21,6 +21,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.convert` keeps float luma within the source channel range, so valid premultiplied pixels no longer round to gray brighter than their alpha.
 - `image.bmp.workLen` in `.auto` mode accounts for the gray palette when checking the 4 GiB file limit on narrow images.
 - `image.bmp.workLen` and `image.bmp.encode` accept zero-height images even when a single row would take 4 GiB or more.
 - `image.jxl.workLen` and `image.jxl.encode` no longer overflow when planning lossless images of 523,264 pixels or more at `.default` or `.best` effort. `workLen` returns null for excessive group counts.

@@ -19,9 +19,10 @@
 //!   without alpha is opaque. Wuffs composites onto black there instead,
 //!   the one place the integer results differ from its.
 //! - Gray from color is `(19595 R + 38470 G + 7471 B + 32768) >> 16` on
-//!   16-bit samples (Rec. 601 luma), and `0.299 R + 0.587 G + 0.114 B` with
-//!   those weights in float, except that equal R, G, and B give that value
-//!   exactly. Color from gray repeats the gray sample.
+//!   16-bit samples (Rec. 601 luma), and `0.299 R + 0.587 G + 0.114 B`
+//!   accumulated in `f64` and rounded to `f32` in float, so equal R, G, and B
+//!   give that value exactly and luma stays within `[min, max]`. Color from
+//!   gray repeats the gray sample.
 //! - Color from CMYK, whose samples are inverted inks, is libjpeg-turbo's
 //!   naive conversion at the source's depth: `ink * black / max`, rounded,
 //!   with `max` 255 or 65535 (`ink * black` in float). CMYK from color is
@@ -377,9 +378,11 @@ inline fn packFloatPixel(comptime f: PixelFormat, bytes: []u8, pixel: usize, p: 
     }
     const c = comptime f.channels();
     if (c.y) |y| {
-        // Gray stays exactly itself: the weights' sum rounds away from 1.
-        const gray = p[0] == p[1] and p[1] == p[2];
-        storeFloat(f, bytes, pixel, y, if (gray) p[1] else 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]);
+        // Accumulate in f64 so the weights sum to 1 within 2^-51: equal RGB
+        // comes back exact and luma stays within [min, max], keeping y <= a
+        // for valid premultiplied pixels without branching.
+        const l: f32 = @floatCast(0.299 * @as(f64, p[0]) + 0.587 * @as(f64, p[1]) + 0.114 * @as(f64, p[2]));
+        storeFloat(f, bytes, pixel, y, l);
     } else {
         storeFloat(f, bytes, pixel, c.r.?, p[0]);
         storeFloat(f, bytes, pixel, c.g.?, p[1]);
@@ -1091,6 +1094,26 @@ test "float samples" {
         var back: f32 = undefined;
         convert(std.mem.asBytes(&back), .gray_f32, std.mem.asBytes(&color), .rgba_f32, 1);
         try testing.expectEqual(v, back);
+    }
+}
+
+test "float luma stays between the channels and below premultiplied alpha" {
+    // Lowering blue by one step cannot make near-white brighter than white,
+    // even just below a rounding boundary for alpha.
+    for (0..255) |i| {
+        const mid = (@as(f32, @floatFromInt(i)) + 0.5) / 255;
+        const a = std.math.nextAfter(f32, mid, 0);
+        const b = std.math.nextAfter(f32, a, 0);
+        const pm = [4]f32{ a, a, b, a };
+        const straight = [4]f32{ 1, 1, std.math.nextAfter(f32, 1, 0), a };
+        var ga: [2]u8 = undefined;
+        convert(&ga, .gray_alpha8_premul, std.mem.asBytes(&straight), .rgba_f32, 1);
+        try testing.expect(ga[0] <= ga[1]);
+        convert(&ga, .gray_alpha8_premul, std.mem.asBytes(&pm), .rgba_f32_premul, 1);
+        try testing.expect(ga[0] <= ga[1]);
+        var y: f32 = undefined;
+        convert(std.mem.asBytes(&y), .gray_f32, std.mem.asBytes(&pm), .rgb_f32, 1);
+        try testing.expect(y >= b and y <= a);
     }
 }
 
