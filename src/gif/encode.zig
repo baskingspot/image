@@ -413,7 +413,7 @@ fn rowsOf(s: *State, src: PixelBuffer, prev: ?PixelBuffer) Rows {
 const passes = [4][2]u32{ .{ 0, 8 }, .{ 4, 8 }, .{ 2, 4 }, .{ 1, 2 } };
 
 fn delayOf(duration: u64) u16 {
-    const cs = (duration + 3_528_000) / 7_056_000;
+    const cs = (duration +| 3_528_000) / 7_056_000;
     return @intCast(@min(cs, 0xffff));
 }
 
@@ -870,6 +870,8 @@ test "an animation keeps every frame, crops to what changes, and stores its timi
         .y = 0,
         .disposal = .none,
     };
+    frames[0].duration = std.math.maxInt(u64);
+    frames[2].duration = 3_528_000; // Half a centisecond rounds up.
     frames[3].disposal = .background;
     const options: EncodeOptions = .{ .loop_count = 3 };
     const work = try gpa.alloc(u8, workLen(options, w, h).?);
@@ -881,6 +883,8 @@ test "an animation keeps every frame, crops to what changes, and stores its timi
     defer freeAll(gpa, all);
     try testing.expectEqual(3, all.config.loop_count);
     try testing.expectEqual(4, all.canvases.len);
+    try testing.expectEqual(65535 * 7_056_000, all.frames[0].duration);
+    try testing.expectEqual(7_056_000, all.frames[2].duration);
     for (0..3) |i| try testing.expectEqualSlices(u8, &bufs[i], all.canvases[i]);
     // Frame 3 shows the transparent corner over frame 2's pixels.
     try testing.expectEqualSlices(u8, &bufs[2], all.canvases[3]);
