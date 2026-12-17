@@ -22,7 +22,7 @@ pub fn orientation(exif: []const u8) ?Orientation {
     else
         return null;
     const ifd = std.mem.readInt(u32, tiff[4..8], endian);
-    if (ifd > tiff.len or tiff.len - ifd < 2) return null;
+    if (ifd < 8 or ifd > tiff.len or tiff.len - ifd < 2) return null;
     const count = std.mem.readInt(u16, tiff[ifd..][0..2], endian);
     var entries = tiff[ifd + 2 ..];
     for (0..count) |_| {
@@ -57,4 +57,10 @@ test orientation {
     try testing.expectEqual(null, orientation(one ++ "\x00\x03\x00\x00\x00\x01\x00\x09\x00\x00"));
     try testing.expectEqual(null, orientation(one ++ "\x00\x04\x00\x00\x00\x01\x00\x00\x00\x03"));
     try testing.expectEqual(null, orientation("MM\x00*\x00\x00\x00\x08\xff\xff"));
+    // IFD0 offset inside the 8-byte TIFF header is malformed.
+    try testing.expectEqual(null, orientation("II*\x00\x04\x00\x00\x00" ++
+        "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" ++
+        "\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"));
+    try testing.expectEqual(null, orientation("MM\x00*\x00\x00\x00\x06" ++
+        "\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00"));
 }

@@ -66,8 +66,9 @@ br: BitReader,
 err: ?Error = null,
 state: State,
 image: headers.ImageHeader = undefined,
-/// The encoded ICC profile's size, until the profile is read.
-icc_size: ?u64 = null,
+/// The ICC profile's state: its encoded size until `begin` reads it, then
+/// its decoded length for `Metadata.icc`.
+icc_state: union(enum) { none, encoded: u64, decoded: u64 },
 /// The next frame's header, when already read, and whether its TOC is
 /// permuted.
 next_frame: ?headers.FrameHeader = null,
@@ -155,6 +156,7 @@ pub fn init(reader: *Io.Reader, options: Options) Decoder {
         .options = options,
         .br = .init(reader, options.blob_sink),
         .state = .start,
+        .icc_state = .none,
         .next_toc_permuted = true,
         .needs_refs = true,
         .work_len = 0,
@@ -199,7 +201,7 @@ fn readHeaders(d: *Decoder) Error!void {
     if (d.image.colour.want_icc) {
         const size = try br.u64Field();
         if (size > icc.max_size) return error.BadIcc;
-        d.icc_size = size;
+        d.icc_state = .{ .encoded = size };
     } else if (d.image.preview == null) {
         try br.zeroPadToByte();
         const fh = try headers.FrameHeader.read(br, &d.image, false);
@@ -270,7 +272,10 @@ fn boundFor(d: *const Decoder, kind: enum { frames, jpeg }) Error!usize {
     total += 3 * entropy_budget + windows * 4 * @as(u128, @min(px * c, window));
     // Rows of reference properties and the weighted predictor.
     total += 1088 * @as(u128, h.width) + 65536;
-    if (d.icc_size) |s| total = @max(total, icc.workLen(s) + entropy_budget + 4 * @as(u128, @min(s, window)) + 65536);
+    switch (d.icc_state) {
+        .encoded => |s| total = @max(total, icc.workLen(s) + entropy_budget + 4 * @as(u128, @min(s, window)) + 65536),
+        .none, .decoded => {},
+    }
     // The arena starts each array of 4096 bytes or more on a cache line,
     // wasting at most 63 bytes, under 1/64 of it.
     total += total / 64;
@@ -524,6 +529,7 @@ fn metadata(d: *const Decoder) decode.Metadata {
         if (c.space == .rgb) m.primaries = primaries(c);
     }
     m.intensity_target = h.tone.intensity_target;
+    if (d.icc_state == .decoded) m.icc = iccBlob(d.icc_state.decoded);
     m.exif = d.br.src.exif;
     m.xmp = d.br.src.xmp;
     m.jpeg_reconstruction = d.br.src.saw_jbrd;
@@ -623,20 +629,12 @@ fn nextFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Frame {
 fn begin(d: *Decoder, work: []u8) Error!void {
     const st = &d.store;
     st.arena = .init(work);
-    if (d.icc_size) |size| {
+    if (d.icc_state == .encoded) {
         const m = st.arena.mark();
-        const profile = icc.read(&d.br, &st.arena, size) catch |e| return mapIcc(e);
-        if (d.options.blob_sink) |sink| {
-            const blob: decode.Blob = .{
-                .kind = .icc,
-                .offset = 0,
-                .len = profile.len,
-                .encoding = .raw,
-            };
-            sink.put(blob, 0, profile);
-        }
+        const profile = icc.read(&d.br, &st.arena, d.icc_state.encoded) catch |e| return mapIcc(e);
+        d.icc_state = .{ .decoded = profile.len };
+        if (d.options.blob_sink) |sink| sink.put(iccBlob(profile.len), 0, profile);
         st.arena.release(m);
-        d.icc_size = null;
     }
     if (d.next_frame == null) {
         try d.br.zeroPadToByte();
@@ -744,6 +742,10 @@ fn flicks(d: *const Decoder, ticks: u32) u64 {
     if (a.tps_numerator == 0) return 0;
     const v = @as(u128, ticks) * decode.flicks_per_second * a.tps_denominator / a.tps_numerator;
     return @intCast(@min(v, std.math.maxInt(u64)));
+}
+
+fn iccBlob(len: u64) decode.Blob {
+    return .{ .kind = .icc, .offset = 0, .len = len, .encoding = .raw };
 }
 
 fn mapIcc(e: icc.Error) Error {
@@ -1770,12 +1772,51 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
     var m = (try d.decodeConfig()).metadata;
     try testing.expectEqual(decode.Transfer.linear, m.transfer.?);
     try testing.expectEqual([8]f32{ 0.64, 0.33, 0.3, 0.6, 0.15, 0.06, 0.3127, 0.329 }, m.primaries.?);
+    try testing.expectEqual(null, m.icc);
     r = .fixed(lossless);
     d = .init(&r, .{});
     m = (try d.decodeConfig()).metadata;
     try testing.expectEqual(null, m.transfer);
     try testing.expectEqual(null, m.primaries);
     try testing.expectEqual(null, m.gamma);
+    try testing.expectEqual(null, m.icc);
+    // The first `decodeFrame` decodes the ICC profile, delivers it to the
+    // sink, and reports its decoded length in `Config.metadata.icc` whether
+    // or not a sink was given.
+    const Sink = struct {
+        blob: ?decode.Blob = null,
+        len: usize = 0,
+        const Self = @This();
+        fn write(ctx: *anyopaque, blob: decode.Blob, at: u64, bytes: []const u8) void {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            if (blob.kind != .icc) return;
+            self.blob = blob;
+            self.len = @max(self.len, @as(usize, @intCast(at)) + bytes.len);
+        }
+    };
+    var px: [8 * 8 * 4]u8 = undefined;
+    const dst = try PixelBuffer.init(&px, .rgba8, 8, 8);
+    for ([_]bool{ true, false }) |with_sink| {
+        var sink: Sink = .{};
+        r = .fixed(lossless);
+        d = .init(&r, .{ .blob_sink = if (with_sink) .{ .context = &sink, .write = Sink.write } else null });
+        const before = try d.decodeConfig();
+        try testing.expectEqual(null, before.metadata.icc);
+        const work = try testing.allocator.alloc(u8, before.work_len);
+        defer testing.allocator.free(work);
+        _ = (try d.decodeFrame(dst, work)).?;
+        const got = (try d.decodeConfig()).metadata.icc orelse return error.MissingIcc;
+        try testing.expectEqual(decode.Blob.Kind.icc, got.kind);
+        try testing.expectEqual(@as(u64, 0), got.offset);
+        try testing.expectEqual(decode.Blob.Encoding.raw, got.encoding);
+        try testing.expect(got.len.? > 0);
+        if (with_sink) {
+            try testing.expectEqual(sink.blob.?, got);
+            try testing.expectEqual(@as(u64, sink.len), got.len.?);
+        }
+        try testing.expectEqual(null, try d.decodeFrame(dst, work));
+        try testing.expectEqual(got, (try d.decodeConfig()).metadata.icc.?);
+    }
     // `skim` reads past the profile and finds the lossy frame drawn in
     // floats and the lossless one not.
     for ([2][]const u8{ xyb, lossless }, [2]bool{ true, false }) |file, float| {

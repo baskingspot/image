@@ -22,6 +22,8 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.jxl.Decoder` reports the decoded ICC profile in `Config.metadata.icc` after reading it, even without a blob sink.
+- `image.exif.orientation` ignores directories that overlap the TIFF header.
 - `image.convert` keeps float luma within the source channel range, so valid premultiplied pixels no longer round to gray brighter than their alpha.
 - `image.bmp.workLen` in `.auto` mode accounts for the gray palette when checking the 4 GiB file limit on narrow images.
 - `image.bmp.workLen` and `image.bmp.encode` accept zero-height images even when a single row would take 4 GiB or more.
