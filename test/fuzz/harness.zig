@@ -127,7 +127,7 @@ const FrameResult = struct {
     hash: u64,
 };
 
-/// `d.decodeFrame`, checked against `d.decodeFrameConfig` called first: a
+/// `d.decodeFrame`, checked against two peeks that must agree: a
 /// frame `decodeFrame` returns must be the one announced, null only where
 /// null was announced, and an announced error must be `decodeFrame`'s
 /// error. An announced frame may still fail in its pixels. A decoder
@@ -135,6 +135,10 @@ const FrameResult = struct {
 pub fn announced(comptime D: type, d: *D, dst: PixelBuffer, work: []u8) Finding!(anyerror!?image.Frame) {
     if (comptime !@hasDecl(D, "decodeFrameConfig")) return d.decodeFrame(dst, work);
     const next = d.decodeFrameConfig();
+    if (next) |n| {
+        const again = d.decodeFrameConfig() catch return error.FrameConfigDiffers;
+        if (!std.meta.eql(n, again)) return error.FrameConfigDiffers;
+    } else |_| {}
     const got = d.decodeFrame(dst, work);
     if (next) |n| {
         if (got) |g| {
@@ -196,11 +200,12 @@ fn decodeAll(
 
 /// A toy one-frame format for testing `announced`: "T", the width and
 /// height as bytes, then gray pixels. `lie` makes `decodeFrameConfig`
-/// announce a wider frame, or an error, for a width of 3, or change the
-/// pixels `decodeFrame` writes. `floats` and `float_direct` write a float
+/// announce a wider frame or an error for a width of 3, lose a frame on
+/// a second peek, or change the pixels `decodeFrame` writes.
+/// `floats` and `float_direct` write a float
 /// format other than by converting the native pixels, the latter
 /// declaring so.
-fn FrameToy(comptime lie: enum { none, frame, err, pixels, floats, float_direct }) type {
+fn FrameToy(comptime lie: enum { none, frame, err, repeat, pixels, floats, float_direct }) type {
     return struct {
         const Self = @This();
         pub const Options = image.DecodeOptions;
@@ -236,6 +241,7 @@ fn FrameToy(comptime lie: enum { none, frame, err, pixels, floats, float_direct 
             const c = try d.decodeConfig();
             if (d.done) return null;
             if (lie == .err and c.width == 3) return error.Truncated;
+            if (lie == .repeat and d.peeked) return null;
             d.peeked = true;
             return .{
                 .index = 0,
@@ -287,6 +293,7 @@ test announced {
     for (0..file.len + 1) |n| try checkDecoder(FrameToy(.none), file[0..n], n);
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.frame), file, 0));
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.err), file, 0));
+    try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.repeat), file, 0));
     // Announcing must not change what is decoded.
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.pixels), file, 0));
     // Other widths are announced truly.
