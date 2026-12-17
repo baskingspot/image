@@ -197,7 +197,7 @@ pub fn decodeConfig(d: *Decoder) Error!decode.Config {
 fn readFirst(d: *Decoder) Error!Header {
     const h = try readHeader(d.reader);
     try d.options.limits.checkSize(h.width, h.height);
-    if (!h.magic.isSequence()) try d.options.limits.checkFrames(1);
+    try d.options.limits.checkFrames(1);
     return h;
 }
 
@@ -1256,6 +1256,10 @@ test "image sequences" {
         try testing.expectError(case[1], d.decodeFrame(dst, &.{}));
     }
     // The frame limit applies as frames appear.
+    r = .fixed(two);
+    d = .init(&r, .{ .limits = .{ .max_frames = 0 } });
+    try testing.expectError(error.TooManyFrames, d.decodeFrameConfig());
+    try testing.expectError(error.TooManyFrames, d.decodeFrame(dst, &.{}));
     r = .fixed(two);
     d = .init(&r, .{ .limits = .{ .max_frames = 1 } });
     _ = try d.decodeFrame(dst, &.{});
