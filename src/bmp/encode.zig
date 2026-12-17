@@ -42,15 +42,16 @@ pub const Error = EncodeError || error{
 /// the format (a side over 2^31 - 1 pixels, or a file of 4 GiB or more).
 pub fn workLen(options: Options, width: u32, height: u32) ?usize {
     _ = layout(options.format, .rgba8, width, height) orelse return null;
+    // With one pixel per row the gray ramp costs more than BGRA.
+    if (options.format == .auto) _ = layout(.auto, .gray8, width, height) orelse return null;
     return 0;
 }
 
 const Layout = struct {
     format: Options.Format,
     header_len: u32,
-    table_len: u32,
-    row_len: u64,
-    file_len: u32,
+    pad: u2,
+    image_len: u32,
 };
 
 fn layout(asked: Options.Format, src: PixelFormat, width: u32, height: u32) ?Layout {
@@ -64,7 +65,8 @@ fn layout(asked: Options.Format, src: PixelFormat, width: u32, height: u32) ?Lay
         .bgra32 => 4,
         .indexed8, .auto => 1,
     };
-    const row = (bytes * width + 3) / 4 * 4;
+    const data = bytes * width;
+    const row = (data + 3) / 4 * 4;
     const header_len: u32 = if (format == .bgra32) 108 else 40;
     const table_len: u32 = if (format == .indexed8) 256 * 4 else 0;
     const total = 14 + header_len + table_len + row * height;
@@ -72,9 +74,8 @@ fn layout(asked: Options.Format, src: PixelFormat, width: u32, height: u32) ?Lay
     return .{
         .format = format,
         .header_len = header_len,
-        .table_len = table_len,
-        .row_len = row,
-        .file_len = @intCast(total),
+        .pad = @intCast(row - data),
+        .image_len = @intCast(row * height),
     };
 }
 
@@ -91,14 +92,13 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: Options, work: []u8) Err
     }
     const colors: u32 = if (l.format != .indexed8) 0 else if (gray) 256 else table.count;
     // A table of fewer than 256 colors is written short.
-    const table_len = colors * 4;
-    const file_len = l.file_len - l.table_len + table_len;
+    const offset = 14 + l.header_len + colors * 4;
 
     var head: [14 + 108]u8 = @splat(0);
     head[0..2].* = "BM".*;
-    std.mem.writeInt(u32, head[2..6], file_len, .little);
-    std.mem.writeInt(u32, head[10..14], 14 + l.header_len + table_len, .little);
-    writeInfo(head[14..], l.header_len, src.width, src.height, l.format, colors, @intCast(l.row_len * src.height));
+    std.mem.writeInt(u32, head[2..6], offset + l.image_len, .little);
+    std.mem.writeInt(u32, head[10..14], offset, .little);
+    writeInfo(head[14..], l.header_len, src.width, src.height, l.format, colors, l.image_len);
     try w.writeAll(head[0 .. 14 + l.header_len]);
     if (l.format == .indexed8) {
         if (gray) {
@@ -106,7 +106,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: Options, work: []u8) Err
         }
         try w.writeAll(std.mem.sliceAsBytes(table.colors[0..colors]));
     }
-    try writeRows(w, src, l.format, if (l.format == .indexed8 and !gray) &table else null, l.row_len);
+    try writeRows(w, src, l.format, if (l.format == .indexed8 and !gray) &table else null, l.pad);
 }
 
 /// An info header for 32-bit pixels with an alpha mask (`header_len`
@@ -143,7 +143,7 @@ pub fn writeInfo(
 }
 
 /// The pixel rows, bottom first, each padded to four bytes.
-fn writeRows(w: *Io.Writer, src: PixelBuffer, format: Options.Format, table: ?*const Table, row_len: u64) Error!void {
+fn writeRows(w: *Io.Writer, src: PixelBuffer, format: Options.Format, table: ?*const Table, pad: u2) Error!void {
     const span = 1024;
     var buf: [span * 4]u8 = undefined;
     var index: [span]u8 = undefined;
@@ -155,7 +155,6 @@ fn writeRows(w: *Io.Writer, src: PixelBuffer, format: Options.Format, table: ?*c
     const conv: Converter = .init(out, src.format);
     const in_bpp = src.format.bytesPerPixel();
     const out_bpp = out.bytesPerPixel();
-    const pad = row_len - src.width * @as(u64, if (format == .indexed8) 1 else out_bpp);
     var y = src.height;
     while (y > 0) {
         y -= 1;
@@ -261,6 +260,13 @@ test "a zero-height BMP stores no rows even when one row would exceed 4 GiB" {
     try encode(&w, try .init(&.{}, .gray8, width, 0), .{ .format = .bgra32 }, &.{});
     try testing.expectEqual(bytes.len, w.end);
     try testing.expectEqual(0, std.mem.readInt(u32, bytes[34..38], .little));
+}
+
+test "auto accounts for the gray palette when every row is four bytes" {
+    const h = (std.math.maxInt(u32) - 14 - 40 - 1024) / 4;
+    try testing.expectEqual(0, workLen(.{}, 1, h).?);
+    try testing.expectEqual(0, workLen(.{ .format = .bgra32 }, 1, h + 1).?);
+    try testing.expectEqual(null, workLen(.{}, 1, h + 1));
 }
 
 test "auto picks the smallest file that holds the pixels" {
