@@ -96,8 +96,7 @@ pub fn initDetect(reader: *Io.Reader, options: decode.Options) error{ ReadFailed
         error.EndOfStream => {},
         error.ReadFailed => return error.ReadFailed,
     };
-    const prefix = reader.buffered();
-    const found = detect.detect(prefix[0..@min(prefix.len, detect.prefix_len)]) orelse return error.UnknownFormat;
+    const found = detect.detect(reader.buffered()) orelse return error.UnknownFormat;
     return init(found, reader, options);
 }
 

@@ -39,7 +39,7 @@ pub const prefix_len = 18;
 /// they are tried last, on header fields only, and can match files that are
 /// neither; a decoder still rejects what it cannot parse.
 pub fn detect(prefix: []const u8) ?Format {
-    const p = prefix;
+    const p = prefix[0..@min(prefix.len, prefix_len)];
     if (std.mem.startsWith(u8, p, "\x89PNG\r\n\x1a\n")) return .png;
     if (std.mem.startsWith(u8, p, "\xff\xd8\xff")) return .jpeg;
     if (std.mem.startsWith(u8, p, "GIF87a") or std.mem.startsWith(u8, p, "GIF89a")) return .gif;
@@ -82,7 +82,8 @@ fn isIco(p: []const u8) ?Format {
 fn isNetpbm(p: []const u8) bool {
     if (p.len < 3 or p[0] != 'P') return false;
     switch (p[1]) {
-        '1'...'7', 'F', 'f' => {},
+        '1'...'6' => if (p[2] == '#') return true,
+        '7', 'F', 'f' => {},
         else => return false,
     }
     return std.ascii.isWhitespace(p[2]);
@@ -119,16 +120,17 @@ fn isWbmp(p: []const u8) bool {
     if (p.len < 4 or p[0] != 0 or p[1] != 0) return false;
     var i: usize = 2;
     for (0..2) |_| {
-        var v: u32 = 0;
-        var n: usize = 0;
-        while (true) : (n += 1) {
-            if (i >= p.len or n == 4) return false;
+        // Leading zero groups are legal. Only the presence of a set
+        // payload bit matters here, not the dimension's value.
+        var bits: u8 = 0;
+        while (true) {
+            if (i >= p.len) return false;
             const b = p[i];
             i += 1;
-            v = v << 7 | (b & 0x7f);
+            bits |= b & 0x7f;
             if (b & 0x80 == 0) break;
         }
-        if (v == 0) return false;
+        if (bits == 0) return false;
     }
     return true;
 }
@@ -150,6 +152,11 @@ test detect {
     try testing.expectEqual(null, detect("\x00\x00\x01\x00\x00\x00\x10\x10\x00\x00"));
     try testing.expectEqual(Format.netpbm, detect("P6\n3 2\n255\n").?);
     try testing.expectEqual(Format.netpbm, detect("Pf 1 1 -1.0\n").?);
+    for ("123456") |kind| {
+        try testing.expectEqual(Format.netpbm, detect(&.{ 'P', kind, '#' }));
+    }
+    try testing.expectEqual(null, detect("P7#"));
+    try testing.expectEqual(null, detect("PF#"));
     try testing.expectEqual(null, detect("P8 1 1"));
     try testing.expectEqual(null, detect("P6x"));
     // An uncompressed truecolor TGA, 2 by 3, 24 bits.
@@ -157,6 +164,10 @@ test detect {
     try testing.expectEqual(Format.tga, detect(tga ++ "\x18\x00").?);
     try testing.expectEqual(null, detect(tga ++ "\x11\x00"));
     try testing.expectEqual(Format.wbmp, detect("\x00\x00\x81\x00\x10").?);
+    const padded = "\x00\x00\x01" ++ @as([14]u8, @splat(0x80));
+    try testing.expectEqual(Format.wbmp, detect(padded ++ "\x0c"));
+    try testing.expectEqual(null, detect(padded ++ "\x00"));
+    try testing.expectEqual(null, detect(padded ++ "\x80\x0c"));
     try testing.expectEqual(null, detect("\x00\x00\x00\x10"));
     try testing.expectEqual(null, detect(""));
     try testing.expectEqual(null, detect("\x89PN"));
