@@ -49,7 +49,7 @@ const Layout = struct {
     format: Options.Format,
     header_len: u32,
     table_len: u32,
-    row_len: u32,
+    row_len: u64,
     file_len: u32,
 };
 
@@ -73,7 +73,7 @@ fn layout(asked: Options.Format, src: PixelFormat, width: u32, height: u32) ?Lay
         .format = format,
         .header_len = header_len,
         .table_len = table_len,
-        .row_len = @intCast(row),
+        .row_len = row,
         .file_len = @intCast(total),
     };
 }
@@ -98,7 +98,7 @@ pub fn encode(w: *Io.Writer, src: PixelBuffer, options: Options, work: []u8) Err
     head[0..2].* = "BM".*;
     std.mem.writeInt(u32, head[2..6], file_len, .little);
     std.mem.writeInt(u32, head[10..14], 14 + l.header_len + table_len, .little);
-    writeInfo(head[14..], l.header_len, src.width, src.height, l.format, colors, l.row_len * src.height);
+    writeInfo(head[14..], l.header_len, src.width, src.height, l.format, colors, @intCast(l.row_len * src.height));
     try w.writeAll(head[0 .. 14 + l.header_len]);
     if (l.format == .indexed8) {
         if (gray) {
@@ -143,7 +143,7 @@ pub fn writeInfo(
 }
 
 /// The pixel rows, bottom first, each padded to four bytes.
-fn writeRows(w: *Io.Writer, src: PixelBuffer, format: Options.Format, table: ?*const Table, row_len: u32) Error!void {
+fn writeRows(w: *Io.Writer, src: PixelBuffer, format: Options.Format, table: ?*const Table, row_len: u64) Error!void {
     const span = 1024;
     var buf: [span * 4]u8 = undefined;
     var index: [span]u8 = undefined;
@@ -250,6 +250,17 @@ fn testRoundTrip(src: PixelBuffer, options: Options, file: []u8, out: []u8) !usi
     var d: Decoder = .init(&r, .{});
     _ = (try d.decodeFrame(try PixelBuffer.init(out, src.format, src.width, src.height), &.{})).?;
     return w.end;
+}
+
+test "a zero-height BMP stores no rows even when one row would exceed 4 GiB" {
+    const width = 1 << 30;
+    try testing.expectEqual(null, workLen(.{}, width, 1));
+    try testing.expectEqual(0, workLen(.{}, width, 0).?);
+    var bytes: [122]u8 = undefined;
+    var w: Io.Writer = .fixed(&bytes);
+    try encode(&w, try .init(&.{}, .gray8, width, 0), .{ .format = .bgra32 }, &.{});
+    try testing.expectEqual(bytes.len, w.end);
+    try testing.expectEqual(0, std.mem.readInt(u32, bytes[34..38], .little));
 }
 
 test "auto picks the smallest file that holds the pixels" {
