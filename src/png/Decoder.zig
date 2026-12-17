@@ -1358,7 +1358,7 @@ const Out = struct {
         Converter.init(.rgba16, o.region.format).run(std.mem.sliceAsBytes(&t), &buf, m);
         for (s[0..m], t[0..m]) |a, *b| b.* = over16(a, b.*);
         Converter.init(o.region.format, .rgba16).run(&buf, std.mem.sliceAsBytes(&t), m);
-        for (0..m) |k| @memcpy(row[(x + k * dx) * dbpp ..][0..dbpp], buf[k * dbpp ..][0..dbpp]);
+        for (0..m) |k| if (s[k][3] != 0) @memcpy(row[(x + k * dx) * dbpp ..][0..dbpp], buf[k * dbpp ..][0..dbpp]);
     }
 };
 
@@ -1984,6 +1984,66 @@ test "APNG frames: regions, blending, and the default image" {
                     for (0..4) |k| try testing.expectEqual(p[k] * 257, px[i * 4 + k]);
                 }
             }
+        }
+    }
+}
+
+test "APNG blend-over with transparent source pixels leaves destination pixels untouched" {
+    const a = testing.allocator;
+    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
+    const random = prng.random();
+    const f0 = [_]u8{
+        10, 20, 30, 255, 123, 45, 67, 89,  200, 100, 50, 13,  40, 50, 60, 255,
+        70, 80, 90, 255, 10,  20, 30, 128, 255, 128, 0,  255, 99, 88, 77, 192,
+    };
+    // Partial 2x2 frame at (1, 0): top row has alpha 0 (must leave canvas
+    // untouched in every format); bottom row has opaque and semi-transparent.
+    const f1 = [_]u8{
+        99, 88,  77,  0,   1,   2, 3, 0,
+        17, 131, 243, 255, 255, 0, 0, 128,
+    };
+
+    for ([_]bool{ false, true }) |interlaced| {
+        var t: TestPng = .{};
+        defer t.deinit();
+        var seq: u32 = 0;
+        var fseq: u32 = 0;
+        try t.head(4, 2, 8, 6, interlaced);
+        try t.chunk("acTL", "\x00\x00\x00\x02\x00\x00\x00\x00");
+        try t.fctl(&fseq, 4, 2, 0, 0, 0, 0);
+        try t.image("IDAT", &f0, 4, 2, 32, interlaced, random, 100, &seq);
+        try t.fctl(&fseq, 2, 2, 1, 0, 0, 1);
+        try t.image("fdAT", &f1, 2, 2, 32, interlaced, random, 100, &fseq);
+        try t.chunk("IEND", "");
+
+        inline for (std.enums.values(PixelFormat)) |format| {
+            const bpp = format.bytesPerPixel();
+            var r: Io.Reader = .fixed(t.bytes.items);
+            var d: Decoder = .init(&r, .{});
+            const config = try d.decodeConfig();
+            const work = try a.alloc(u8, config.work_len);
+            defer a.free(work);
+            var canvas: [4 * 2 * 16]u8 align(4) = undefined;
+            var before: [4 * 2 * 16]u8 align(4) = undefined;
+            const dst = try PixelBuffer.init(canvas[0 .. 8 * bpp], format, 4, 2);
+            _ = (try d.decodeFrame(dst, work)).?;
+            @memcpy(before[0 .. 8 * bpp], canvas[0 .. 8 * bpp]);
+            const second = (try d.decodeFrame(dst, work)).?;
+            try testing.expectEqual(decode.Frame.Blend.src_over, second.blend);
+            try testing.expectEqual(null, try d.decodeFrame(dst, work));
+
+            // Outside the 2x2 region at (1, 0): untouched.
+            for ([_]usize{ 0, 3, 4, 7 }) |idx| {
+                try testing.expectEqualSlices(u8, before[idx * bpp ..][0..bpp], canvas[idx * bpp ..][0..bpp]);
+            }
+            // Inside the region where frame 1 has alpha 0: untouched.
+            for ([_]usize{ 1, 2 }) |idx| {
+                try testing.expectEqualSlices(u8, before[idx * bpp ..][0..bpp], canvas[idx * bpp ..][0..bpp]);
+            }
+            // Inside the region where frame 1 is opaque (1, 1): matches direct conversion.
+            var want_opaque: [16]u8 align(4) = undefined;
+            Converter.init(format, .rgba8).run(want_opaque[0..bpp], f1[8..12], 1);
+            try testing.expectEqualSlices(u8, want_opaque[0..bpp], canvas[5 * bpp ..][0..bpp]);
         }
     }
 }

@@ -1,0 +1,75 @@
+=== A/B (B vs A) ===
+Per-round geomean MP/s ratio (second / first):
+  round  1: 1.2524x
+  round  2: 1.1234x
+  round  3: 1.0173x
+  round  4: 1.0255x
+  round  5: 1.0493x
+  round  6: 0.8166x
+  round  7: 1.2078x
+  round  8: 0.9767x
+  round  9: 0.8704x
+  round 10: 1.0702x
+  round 11: 1.1801x
+  round 12: 1.1140x
+  range: 0.8166x .. 1.2524x (median 1.0597x)
+Per-case median paired MP/s ratio (second / first):
+  16x16_sparse_rgba8              median=1.1279x  min=0.8216x  max=1.2387x
+  16x16_sparse_rgba8_premul       median=1.0692x  min=0.8698x  max=1.2169x
+  16x16_mixed_rgba8               median=1.0486x  min=0.7952x  max=1.2742x
+  16x16_opaque_rgba8              median=1.0078x  min=0.7764x  max=1.2323x
+  128x128_clear_rgba8             median=1.0487x  min=0.8049x  max=1.3337x
+  128x128_sparse_rgba8            median=1.0881x  min=0.8316x  max=1.3308x
+  128x128_sparse_rgba8_premul     median=1.0886x  min=0.8455x  max=1.2405x
+  128x128_mixed_rgba8             median=1.0562x  min=0.7833x  max=1.3929x
+  128x128_mixed_rgba8_premul      median=1.0481x  min=0.8331x  max=1.2379x
+  128x128_opaque_rgba8            median=1.0975x  min=0.7429x  max=1.2217x
+  512x512_clear_rgba8             median=1.0648x  min=0.7970x  max=1.4943x
+  512x512_sparse_rgba8            median=1.1008x  min=0.8034x  max=1.3736x
+  512x512_sparse_rgba8_premul     median=1.1056x  min=0.8536x  max=1.2445x
+  512x512_mixed_rgba8             median=1.0717x  min=0.7777x  max=1.3042x
+  512x512_mixed_rgba16_premul     median=1.0078x  min=0.8819x  max=1.1745x
+  512x512_mixed_gray_f32          median=1.0266x  min=0.8770x  max=1.1345x
+  512x512_opaque_rgba8            median=1.0206x  min=0.8362x  max=1.4378x
+  1920x1080_sparse_rgba8          median=1.0671x  min=0.8125x  max=1.3248x
+  1920x1080_mixed_rgba8           median=1.0052x  min=0.7858x  max=1.2527x
+  1920x1080_opaque_rgba8          median=1.0136x  min=0.7339x  max=1.3559x
+  overall geomean of paired medians: 1.0576x
+
+=== A/A (AA2 vs AA1) ===
+Per-round geomean MP/s ratio (second / first):
+  round  1: 0.8669x
+  round  2: 1.1027x
+  round  3: 1.1519x
+  round  4: 1.1892x
+  round  5: 1.0955x
+  round  6: 0.9897x
+  round  7: 1.1748x
+  round  8: 1.0899x
+  round  9: 0.8949x
+  round 10: 0.9561x
+  round 11: 0.9169x
+  round 12: 0.8387x
+  range: 0.8387x .. 1.1892x (median 1.0398x)
+Per-case median paired MP/s ratio (second / first):
+  16x16_sparse_rgba8              median=1.0566x  min=0.8576x  max=1.2205x
+  16x16_sparse_rgba8_premul       median=1.0542x  min=0.9320x  max=1.0985x
+  16x16_mixed_rgba8               median=1.0262x  min=0.8608x  max=1.1849x
+  16x16_opaque_rgba8              median=1.0473x  min=0.8355x  max=1.3006x
+  128x128_clear_rgba8             median=1.0446x  min=0.8168x  max=1.2135x
+  128x128_sparse_rgba8            median=1.0548x  min=0.8354x  max=1.3732x
+  128x128_sparse_rgba8_premul     median=1.0035x  min=0.8264x  max=1.1567x
+  128x128_mixed_rgba8             median=0.9806x  min=0.8384x  max=1.2099x
+  128x128_mixed_rgba8_premul      median=1.0269x  min=0.8939x  max=1.1319x
+  128x128_opaque_rgba8            median=1.0537x  min=0.8122x  max=1.2679x
+  512x512_clear_rgba8             median=1.0635x  min=0.8276x  max=1.2453x
+  512x512_sparse_rgba8            median=1.0558x  min=0.7464x  max=1.2112x
+  512x512_sparse_rgba8_premul     median=1.0249x  min=0.7025x  max=1.1467x
+  512x512_mixed_rgba8             median=1.0388x  min=0.8458x  max=1.2545x
+  512x512_mixed_rgba16_premul     median=1.0216x  min=0.8886x  max=1.1947x
+  512x512_mixed_gray_f32          median=1.0283x  min=0.8592x  max=1.1317x
+  512x512_opaque_rgba8            median=1.0266x  min=0.8149x  max=1.2448x
+  1920x1080_sparse_rgba8          median=1.0342x  min=0.8288x  max=1.2123x
+  1920x1080_mixed_rgba8           median=1.0410x  min=0.8358x  max=1.1874x
+  1920x1080_opaque_rgba8          median=1.0558x  min=0.7861x  max=1.2223x
+  overall geomean of paired medians: 1.0367x

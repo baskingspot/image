@@ -107,7 +107,7 @@ pub const EncodeOptions = struct {
     /// pHYs: pixels per meter, or only the aspect ratio with `.none`. Pixels
     /// per inch are stored per meter, rounded to the nearest.
     density: ?decode.Density = null,
-    /// An APNG's play count: 0 plays forever.
+    /// An APNG's play count, at most 2^31 - 1: 0 plays forever.
     loop_count: u32 = 0,
 };
 
@@ -238,6 +238,7 @@ fn write(
         if (@as(u64, f.x) + p.width > width or @as(u64, f.y) + p.height > height) return error.BadFrame;
         if (i == 0 and (f.x != 0 or f.y != 0 or p.width != width or p.height != height)) return error.BadFrame;
     }
+    if (animated and options.loop_count > max_side) return error.BadMetadata;
     try checkMetadata(options);
 
     const at = std.mem.alignForward(usize, @intFromPtr(work.ptr), @alignOf(Work)) - @intFromPtr(work.ptr);
@@ -1030,6 +1031,33 @@ test "an animation reads back frame by frame" {
     try testing.expectEqual(null, try d.decodeFrame(dst, testWork()));
     // A first frame that is not the canvas.
     try testing.expectError(error.BadFrame, encodeAnimation(&w, 4, 4, frames[1..], .{}, testWork()));
+}
+
+test "APNG loop_count obeys PNG's 2^31 - 1 integer limit" {
+    var file: [1024]u8 = undefined;
+    var px = [_]u8{ 1, 2, 3, 255 };
+    const frames = [_]AnimationFrame{.{
+        .pixels = try PixelBuffer.init(&px, .rgba8, 1, 1),
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    }};
+    var w: Io.Writer = .fixed(&file);
+    try encodeAnimation(&w, 1, 1, &frames, .{ .loop_count = max_side }, testWork());
+    var r: Io.Reader = .fixed(w.buffered());
+    var d: Decoder = .init(&r, .{});
+    const config = try d.decodeConfig();
+    try testing.expectEqual(@as(?u32, max_side), config.loop_count);
+    w = .fixed(&file);
+    const over: EncodeOptions = .{ .loop_count = max_side + 1 };
+    try testing.expectError(error.BadMetadata, encodeAnimation(&w, 1, 1, &frames, over, testWork()));
+    const max_u32: EncodeOptions = .{ .loop_count = std.math.maxInt(u32) };
+    try testing.expectError(error.BadMetadata, encodeAnimation(&w, 1, 1, &frames, max_u32, testWork()));
+    try testing.expectEqual(0, w.buffered().len);
+    // Still PNGs do not store a play count.
+    try encode(&w, frames[0].pixels, max_u32, testWork());
 }
 
 test "delays are exact when they fit and nearest otherwise" {
