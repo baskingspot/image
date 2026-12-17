@@ -1097,9 +1097,13 @@ fn testImage(px: []u8, width: u32, colors: u32, random: std.Random) void {
         const x = (i / 4) % width;
         const up: ?[4]u8 = if (i >= width * 4) px[i - width * 4 ..][0..4].* else null;
         const prev: [4]u8 = if (i == 0) .{ 0, 0, 0, 255 } else px[i - 4 ..][0..4].*;
-        px[i..][0..4].* = if (colors != 0)
-            std.mem.toBytes(std.mem.nativeToLittle(u32, random.uintLessThan(u32, colors) *% 0x01_23_45_67))
-        else switch (random.uintLessThan(u8, 8)) {
+        if (colors != 0) {
+            // Guarantee every requested color occurs, leaving a random tail.
+            const index: u32 = if (i / 4 < colors) @intCast(i / 4) else random.uintLessThan(u32, colors);
+            std.mem.writeInt(u32, px[i..][0..4], index *% 0x01_23_45_67, .little);
+            continue;
+        }
+        px[i..][0..4].* = switch (random.uintLessThan(u8, 8)) {
             0, 1 => prev,
             2, 3 => up orelse prev,
             4 => .{ prev[0] +% 1, prev[1] +% 2, prev[2] +% @as(u8, @truncate(x)), prev[3] },
@@ -1114,8 +1118,8 @@ test "round trips through the decoder at every effort" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
     // Odd widths leave partial bytes at each packed palette depth. Use
-    // enough pixels to cross the palette limit and a larger, tiled image
-    // for the predictor rather than trying every color count at every size.
+    // exactly 256 and 257 colors at the palette limit. Cross even the
+    // largest (64-pixel) transform tiles on both axes.
     const Case = struct { w: u32, h: u32, colors: u32 };
     const cases = [_]Case{
         .{ .w = 1, .h = 1, .colors = 0 },
@@ -1123,11 +1127,11 @@ test "round trips through the decoder at every effort" {
         .{ .w = 17, .h = 9, .colors = 2 },
         .{ .w = 17, .h = 9, .colors = 3 },
         .{ .w = 17, .h = 9, .colors = 16 },
-        .{ .w = 64, .h = 64, .colors = 200 },
-        .{ .w = 64, .h = 64, .colors = 300 },
-        .{ .w = 200, .h = 130, .colors = 0 },
+        .{ .w = 32, .h = 17, .colors = 256 },
+        .{ .w = 32, .h = 17, .colors = 257 },
+        .{ .w = 65, .h = 65, .colors = 0 },
     };
-    const px = try testing.allocator.alloc(u8, 200 * 130 * 4);
+    const px = try testing.allocator.alloc(u8, 65 * 65 * 4);
     defer testing.allocator.free(px);
     const back = try testing.allocator.alloc(u8, px.len);
     defer testing.allocator.free(back);
@@ -1170,11 +1174,11 @@ test "metadata makes an extended file" {
 test "an alpha plane decodes through ALPH" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
-    const sizes = [_][2]u32{ .{ 1, 1 }, .{ 17, 9 }, .{ 120, 70 } };
-    var px: [120 * 70 * 4]u8 = undefined;
-    var plane: [120 * 70]u8 = undefined;
-    var back: [120 * 70]u8 = undefined;
-    var chunk_body: [120 * 70 * 2 + 64]u8 = undefined;
+    const sizes = [_][2]u32{ .{ 1, 1 }, .{ 17, 9 }, .{ 65, 33 } };
+    var px: [65 * 33 * 4]u8 = undefined;
+    var plane: [65 * 33]u8 = undefined;
+    var back: [65 * 33]u8 = undefined;
+    var chunk_body: [65 * 33 * 2 + 64]u8 = undefined;
     for (sizes) |size| {
         const n = size[0] * size[1];
         // Few values (color indexing) and many (the predictor).

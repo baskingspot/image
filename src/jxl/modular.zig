@@ -1706,10 +1706,14 @@ test "a flattened tree reaches the leaves the tree does" {
         const flat = try flatten(&arena, nodes[0..n], ft, .{ chan, stream });
         try testing.expect(flat.len <= 1 + 4 * @as(usize, ft.splits));
         var props: [20]i32 = undefined;
+        props[0] = chan;
+        props[1] = stream;
         for (0..200) |_| {
-            for (&props) |*p| p.* = rand.intRangeAtMost(i32, -6, 6);
-            props[0] = chan;
-            props[1] = stream;
+            // Draw the dynamic properties in one batch, spanning both
+            // sides of every split threshold (-4 through 4).
+            var bytes: [props.len - 2]u8 = undefined;
+            rand.bytes(&bytes);
+            for (props[2..], bytes) |*p, b| p.* = @as(i32, b % 13) - 6;
             const np = ft.num_props;
             try testing.expectEqual(walk(nodes[0..n], ft.start, props[0..np]), walkFlat(flat, props[0..np]));
         }

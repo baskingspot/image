@@ -123,7 +123,13 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
 
 ## Testing
 
-- **Oracles**, from nixpkgs in the dev shell: libpng and libspng, Wuffs (built
+- **Known answers** run in `just test` on every CPU. `src/Decoder.zig` checks
+  dimensions and pixel CRCs for selected vendored images. Format tests check
+  small reference streams, individual samples, animation states, metadata and
+  encoder wire fields. Only pin bytes when their representation matters.
+  Keep live comparisons for development. A fixed sample guards the chosen
+  behaviors but cannot explore new combinations like the differential pass.
+- **Oracles**, from nixpkgs in `nix develop .#reference`: libpng and libspng, Wuffs (built
   from source if nixpkgs lacks it), libjpeg-turbo, giflib, libwebp, libtiff,
   libjxl, and stb_image. A differential harness decodes the same files with
   ours and the oracle and compares pixels, frames, and reported metadata.
@@ -142,7 +148,7 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
   `test/fuzz` harness is a model. Decided by the owner: fuzzing is not a push
   gate. `just ci` runs each target once over its seeds (in `just test`), an
   orb runs `just fuzz` before it pushes a format, and
-  `.github/workflows/fuzz.yml` fuzzes daily and by hand (`just fuzz-scheduled`, 240 seconds per target; `just fuzz N/target` gives every target N seconds), failing with the inputs as an artifact.
+  `.github/workflows/fuzz.yml` runs only by hand (`just fuzz-manual`, 240 seconds per target; `just fuzz N/target` gives every target N seconds), failing with the inputs as an artifact.
 - **Oracle pass**: the oracle answers with each image's length and XXH64,
   not its pixels, and compare.zig gives our decoder its work memory per
   input. Fuzzed inputs mutate corpus files of at most 2^18 pixels, and one
@@ -150,13 +156,18 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
   corpus files are taken in path order, so a seed gives the same inputs, and
   a mismatch the same id, on every machine (results/oracle-pass-20261102.md:
   the pass fell from 299 s to 123 s, and size-gated mutants still fail it).
-  CI runs oracle-ci as its own job and uploads a failing run's mismatch
-  inputs. `harness.checkDecoder` checks `decodeFrameConfig` against every
+  `just oracle N SEED FORMAT...` runs on demand and saves mismatches under
+  `zig-out/oracle`. `zig build test-compare` tests the harness itself.
+  `harness.checkDecoder` checks `decodeFrameConfig` against every
   `decodeFrame` where a decoder has one, and checks a decoder that can move
   back with a seeker too. `just test` runs Debug with a fixed unit seed.
   `just test png.Decoder` compiles a subset after edits. To switch focus
   without rebuilding the full unit binary, use `just test-unit --filter=png.Decoder`.
-  Append `--seed=0x287ed909 --slowest=5` to replay and time a run.
+  On native Linux and macOS `test/unit.sh` runs the same binary in four
+  processes, since testingx uses process-global state. The last group picks
+  up every unassigned module. Runner arguments or a selection through the
+  environment keep the run serial. Append `--seed=0x287ed909 --slowest=5`
+  to replay and time that way.
   **Owner decision:** local and CI tests always build in Debug, including
   CPU variants, big-endian tests, fuzzing and the oracle comparison. No
   ReleaseSafe or ReleaseFast test builds. Benchmarks and consumers choose
@@ -1386,6 +1397,3 @@ not yet made:
 - compress exporting CRC-32, so `src/png/crc32.zig` can go (a
   baskingspot/compress change).
 - `src/encode.zig`: take the source as a const pixel view.
-- An `artifacts` key per job in baskingspot/gh-actions' ci.yml (a
-  gh-actions change, release, and pin bump), so oracle-ci can move back into
-  `.github/ci.yaml` from its own job in `.github/workflows/ci.yml`.

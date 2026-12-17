@@ -151,22 +151,28 @@ fn reference(filter: u8, cur: []u8, prev: []const u8, bpp: usize) void {
     }
 }
 
+// Fill whole rows at once. Bias half the previous bytes toward the top
+// of the range to exercise overflow in the predictors.
+fn fillPrevious(random: std.Random, prev: []u8) void {
+    random.bytes(prev);
+    var mask: [200]u8 = undefined;
+    random.bytes(mask[0..prev.len]);
+    for (prev, mask[0..prev.len]) |*p, m| {
+        if (m < 128) p.* = 255 - p.* % 3;
+    }
+}
+
 test "unfilter matches the definitions" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
     var prev: [200]u8 = undefined;
     var row: [200]u8 = undefined;
     var want: [200]u8 = undefined;
-    for (0..2000) |i| {
-        const bpp = ([_]usize{ 1, 2, 3, 4, 6, 8 })[i % 6];
-        // Rows are whole pixels.
-        const len = random.uintAtMost(usize, row.len / bpp) * bpp;
-        // Bytes near the ends of the range catch overflow in the predictors.
-        for (prev[0..len], row[0..len]) |*p, *r| {
-            p.* = if (random.boolean()) random.int(u8) else 255 - random.uintLessThan(u8, 3);
-            r.* = random.int(u8);
-        }
-        const filter: u8 = @intCast(i / 6 % 5);
+    for ([_]usize{ 1, 2, 3, 4, 6, 8 }) |bpp| for (0..row.len / bpp + 1) |width| for (0..5) |i| {
+        const len = width * bpp;
+        fillPrevious(random, prev[0..len]);
+        random.bytes(row[0..len]);
+        const filter: u8 = @intCast(i);
         @memcpy(want[0..len], row[0..len]);
         reference(filter, want[0..len], &prev, bpp);
         // From another buffer, then in place.
@@ -175,7 +181,7 @@ test "unfilter matches the definitions" {
         try testing.expectEqualSlices(u8, want[0..len], out[0..len]);
         try unfilter(filter, row[0..len], row[0..len], &prev, bpp);
         try testing.expectEqualSlices(u8, want[0..len], row[0..len]);
-    }
+    };
     try testing.expectError(error.BadFilter, unfilter(5, &row, &row, &prev, 1));
 }
 
@@ -292,15 +298,11 @@ test "unfilter2 unfilters two rows" {
     var r1: [200]u8 = undefined;
     var want0: [200]u8 = undefined;
     var want1: [200]u8 = undefined;
-    for (0..6000) |i| {
-        const bpp = ([_]usize{ 1, 2, 3, 4, 6, 8 })[i % 6];
-        const filter: u8 = if (i / 6 % 2 == 0) 3 else 4;
-        const len = random.uintAtMost(usize, r0.len / bpp) * bpp;
-        for (prev[0..len], r0[0..len], r1[0..len]) |*p, *x, *y| {
-            p.* = if (random.boolean()) random.int(u8) else 255 - random.uintLessThan(u8, 3);
-            x.* = random.int(u8);
-            y.* = random.int(u8);
-        }
+    for ([_]usize{ 1, 2, 3, 4, 6, 8 }) |bpp| for (0..r0.len / bpp + 1) |width| for ([_]u8{ 3, 4 }) |filter| {
+        const len = width * bpp;
+        fillPrevious(random, prev[0..len]);
+        random.bytes(r0[0..len]);
+        random.bytes(r1[0..len]);
         @memcpy(want0[0..len], r0[0..len]);
         reference(filter, want0[0..len], &prev, bpp);
         @memcpy(want1[0..len], r1[0..len]);
@@ -315,5 +317,5 @@ test "unfilter2 unfilters two rows" {
         unfilter2(filter, bpp, out0[0..len], out0[0..len], prev[0..len], r1[0..len], prev[0..len]);
         try testing.expectEqualSlices(u8, want0[0..len], out0[0..len]);
         try testing.expectEqualSlices(u8, want1[0..len], prev[0..len]);
-    }
+    };
 }

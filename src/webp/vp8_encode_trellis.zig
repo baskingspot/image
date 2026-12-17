@@ -218,13 +218,18 @@ test "the trellis finds the cheapest levels among its candidates" {
         }.f;
         var least: u64 = std.math.maxInt(u64);
         var try_lv: [16]i16 = @splat(0);
-        var combo: u32 = 0;
-        while (combo < 1 << 10) : (combo += 1) {
-            for (first..first + 10) |k| try_lv[k] = cands[k][(combo >> @intCast(k - first)) & 1];
-            for (first..first + 11) |cut| {
-                var cut_lv = try_lv;
-                @memset(cut_lv[cut..], 0);
-                least = @min(least, score(&costs, t, ctx0, first, &cut_lv, &coefs, &q, dshift, lam));
+        // Grow the prefix, leaving the suffix zero. Neither the discarded
+        // suffix nor two identical candidates add a distinct score.
+        var choices: u5 = 0;
+        for (first..first + 11) |cut| {
+            if (cut > first and cands[cut - 1][0] != cands[cut - 1][1]) choices += 1;
+            for (0..@as(u32, 1) << choices) |combo| {
+                var bits = combo;
+                for (first..cut) |k| {
+                    try_lv[k] = cands[k][bits & 1];
+                    if (cands[k][0] != cands[k][1]) bits >>= 1;
+                }
+                least = @min(least, score(&costs, t, ctx0, first, &try_lv, &coefs, &q, dshift, lam));
             }
         }
         try testing.expectEqual(least, score(&costs, t, ctx0, first, &levels, &coefs, &q, dshift, lam));

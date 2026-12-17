@@ -255,11 +255,12 @@ test "LZW round trips: empty, runs, noise that fills the table, every width" {
     for (2..9) |bits| {
         const b: u4 = @intCast(bits);
         const mask: u8 = @intCast((@as(u16, 1) << b) - 1);
-        // Noise fills the table many times over; long runs reach strings
-        // of every length; a mix crosses each width at many places.
+        // Even at two bits, require more than two tables' worth of
+        // codes, bounding each code by its maximum width.
         random.bytes(big);
         for (big) |*v| v.* &= mask;
         try roundTrip(&scratch, gpa, big, b);
+        try testing.expect(scratch.codes.items.len * 8 > 2 * max_codes * 12);
         @memset(big, 1);
         try roundTrip(&scratch, gpa, big, b);
         random.bytes(big);

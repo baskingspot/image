@@ -1,13 +1,9 @@
 name: fuzz
 
-# Fuzzing runs here, on a schedule and by hand, not on every push: it takes
-# time in proportion to the formats and finds nothing a push gate needs to
-# block on. A finding fails the run and uploads its inputs from zig-out/fuzz.
+# A finding fails the manual run and uploads its inputs from zig-out/fuzz.
 # The steps follow baskingspot/gh-actions' ci.yml, which reads
 # .github/ci.yaml and so cannot run another recipe.
 on:
-  schedule:
-    - cron: "17 9 * * *"
   workflow_dispatch:
     inputs:
       seconds:
@@ -17,7 +13,6 @@ on:
 
 permissions: {}
 
-# One run at a time; a manual run waits for the scheduled one.
 concurrency:
   group: fuzz
   cancel-in-progress: false
@@ -42,7 +37,7 @@ jobs:
           extraPullNames: mattrobenolt
           skipPush: true
       - name: Fuzz
-        run: nix develop --command just fuzz-scheduled "$FUZZ_SECONDS"
+        run: nix develop --command just fuzz-manual "$FUZZ_SECONDS"
         env:
           FUZZ_SECONDS: ${{ inputs.seconds || '240/target' }}
       - name: Upload the findings

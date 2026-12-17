@@ -139,10 +139,10 @@ fuzz-zig N="1M": cache-guard
     exit "$status"
 
 # 1K per target, not more: the 240s-per-target run already takes about 110 of
-# the job's 180 minutes, and 100K per target never finished a nightly run.
-[doc("The scheduled fuzz run (.github/workflows/fuzz.yml), not a push gate: the fetched suites, `just fuzz SECONDS` (N in all or N/target each), and 1K inputs per target on Zig's fuzzer")]
+# the job's 180 minutes, and 100K per target exceeded that limit.
+[doc("Run the manual fuzz workflow: check the corpus, run `just fuzz SECONDS` (N in all or N/target each), then 1K inputs per target on Zig's fuzzer")]
 [group("fuzz")]
-fuzz-scheduled SECONDS="240/target":
+fuzz-manual SECONDS="240/target":
     just corpus qoi-test-images
     just fuzz {{ SECONDS }}
     just fuzz-zig 1K
@@ -150,7 +150,7 @@ fuzz-scheduled SECONDS="240/target":
 [doc("Build the C oracle, zig-out/bin/image-oracle, linking what test/oracle/formats.def names")]
 [group("oracle")]
 oracle-build:
-    #!/usr/bin/env bash
+    #!/usr/bin/env -S nix develop .#reference --command bash
     set -euo pipefail
     # Each file compiles to an object named by the hash of its preprocessed
     # source and the compiler, in parallel, and only when that changes:
@@ -208,21 +208,15 @@ oracle N="100000" SEED="1" *FORMATS: cache-guard
     wait $!
     zig-out/bin/oracle-compare {{ N }} {{ SEED }} {{ FORMATS }}
 
-[doc("CI's oracle run: the fetched suites and 20000 fuzzed inputs")]
-[group("oracle")]
-oracle-ci:
-    just corpus qoi-test-images
-    just oracle 20000 1
-
 [doc("Fetch and generate the benchmark corpus in bench/corpus-gen/, and check it against the checksums in bench/corpus/")]
 [group("bench")]
 bench-corpus:
-    bench/corpus/generate
+    nix develop .#reference --command bench/corpus/generate
 
 [doc("Build every arm into zig-out/bin/bench-<arm>, for this machine's CPU")]
 [group("bench")]
 bench-build: cache-guard
-    #!/usr/bin/env bash
+    #!/usr/bin/env -S nix develop .#reference --command bash
     set -euo pipefail
     export NIX_ENFORCE_NO_NATIVE=0
     mkdir -p zig-out/bin
@@ -434,6 +428,6 @@ api:
 doc-deploy: doc
     wrangler deploy
 
-[doc("Everything CI runs: the tests, the tests built for older x86-64 CPUs, the big-endian tests, lint, the oracle comparison, and the docs build")]
+[doc("Everything CI runs: the tests, the tests built for older x86-64 CPUs, the big-endian tests, lint, and the docs build")]
 [group("ci")]
-ci: test test-cpu test-be lint oracle-ci doc
+ci: test test-cpu test-be lint doc

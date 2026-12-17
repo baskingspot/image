@@ -6,6 +6,7 @@
 const std = @import("std");
 const testing = std.testing;
 const Io = std.Io;
+const print = std.debug.print;
 
 const image = @import("root.zig");
 const decode = @import("decode.zig");
@@ -185,6 +186,87 @@ test "detect and decode" {
     r = .fixed(file);
     d = try .init(.qoi, &r, .{ .limits = .{ .max_pixels = 0 } });
     try testing.expectError(error.ImageTooLarge, d.decodeConfig());
+}
+
+// CRC-32 of the reference decoder's tightly packed pixels (the named
+// test/oracle op with pixels requested). Use byte formats on every CPU.
+fn expectPixels(path: []const u8, width: u32, height: u32, fmt: image.PixelFormat, crc: u32) !void {
+    errdefer print("reference image: {s}\n", .{path});
+    const gpa = testing.allocator;
+    const file = try Io.Dir.cwd().readFileAlloc(testing.io, path, gpa, .limited(1 << 16));
+    defer gpa.free(file);
+    var r: Io.Reader = .fixed(file);
+    var d: Decoder = try .initDetect(&r, .{ .seeker = .fixed(&r) });
+    const config = try d.decodeConfig();
+    try testing.expectEqual(width, config.width);
+    try testing.expectEqual(height, config.height);
+    const work = try gpa.alloc(u8, config.work_len);
+    defer gpa.free(work);
+    const pixels = try gpa.alloc(u8, PixelBuffer.len(fmt, width, height).?);
+    defer gpa.free(pixels);
+    const dst = try PixelBuffer.init(pixels, fmt, width, height);
+    try testing.expect(try d.decodeFrame(dst, work) != null);
+    try testing.expectEqual(crc, std.hash.Crc32.hash(pixels));
+    try testing.expectEqual(null, try d.decodeFrame(dst, work));
+}
+
+test "bmp known answers: Wuffs" {
+    try expectPixels("corpus/vendor/bmpsuite/g/pal4rle.bmp", 127, 64, .rgba8, 0xd9b99f86);
+    try expectPixels("corpus/vendor/bmpsuite/g/pal8os2.bmp", 127, 64, .rgba8, 0x0dc3db86);
+    try expectPixels("corpus/vendor/bmpsuite/g/pal8v5.bmp", 127, 64, .rgba8, 0x0dc3db86);
+    try expectPixels("corpus/vendor/bmpsuite/g/rgb16-565.bmp", 127, 64, .rgba8, 0xe14168e5);
+}
+
+test "ico and cur known answers: ImageMagick" {
+    try expectPixels("corpus/vendor/generated/ico/png-one.ico", 32, 32, .rgba8, 0xa74df32c);
+    try expectPixels("corpus/vendor/generated/cur/rgba32-one.cur", 32, 32, .rgba8, 0xcd7f3158);
+}
+
+test "tga known answers: Wuffs for five-bit expansion, ImageMagick for right origin" {
+    try expectPixels("corpus/vendor/generated/tga/rgb15-RLE.tga", 32, 32, .rgba8, 0x0850a89e);
+    try expectPixels("corpus/vendor/generated/tga/rgba32-RLE-bottom-right.tga", 32, 32, .rgba8, 0xe2b1f1ad);
+    // ImageMagick misreads 16-bit indices. From corpus/gen/tga.sh: eight
+    // 24-pixel runs at palette offsets 41*i, then 64 pixels at 3*i,
+    // reversing each 16-pixel row for the top-right origin.
+    try expectPixels("corpus/vendor/generated/tga/cmap24-index16-RLE-crossing.tga", 16, 16, .rgba8, 0x2963fd32);
+}
+
+test "netpbm known answers: ImageMagick, Wuffs for high-byte narrowing" {
+    try expectPixels("corpus/vendor/generated/netpbm/gray-alpha8.pam", 32, 32, .rgba8, 0x905d5b60);
+    try expectPixels("corpus/vendor/generated/netpbm/gray-plain.pbm", 32, 32, .rgba8, 0xcb8a77b9);
+    try expectPixels("corpus/vendor/generated/netpbm/rgb5-raw.ppm", 32, 32, .rgba8, 0x19b4d84e);
+    try expectPixels("corpus/vendor/generated/netpbm/rgb16-raw.ppm", 32, 32, .rgba8, 0xf3bb75e6);
+}
+
+test "wbmp known answers: Wuffs" {
+    try expectPixels("corpus/vendor/generated/wbmp/29x17.wbmp", 29, 17, .rgba8, 0x332aac50);
+}
+
+test "qoi known answers: qoi.h" {
+    try expectPixels("corpus/vendor/generated/qoi/basn6a08.qoi", 32, 32, .rgba8, 0xa74df32c);
+    try expectPixels("corpus/vendor/generated/qoi/f03n2c08.qoi", 32, 32, .rgb8, 0x31645d89);
+}
+
+test "png known answers: libpng" {
+    try expectPixels("corpus/vendor/pngsuite/basi6a16.png", 32, 32, .rgba8, 0x285be560);
+    try expectPixels("corpus/vendor/pngsuite/basi3p02.png", 32, 32, .rgba8, 0xe4dbb6bc);
+    try expectPixels("corpus/vendor/pngsuite/tbrn2c08.png", 32, 32, .rgba8, 0x0370ef89);
+}
+
+test "jpeg known answers: libjpeg-turbo" {
+    try expectPixels("corpus/vendor/generated/jpeg/arith-progressive-restart.jpg", 32, 32, .rgb8, 0x4f41196d);
+    try expectPixels("corpus/vendor/generated/jpeg/cmyk-422-restart.jpg", 39, 39, .rgb8, 0xa8adc90a);
+    try expectPixels("corpus/vendor/generated/jpeg/lossless-psv7.jpg", 39, 39, .rgb8, 0xc06d7da1);
+    try expectPixels("corpus/vendor/generated/jpeg/p12-progressive.jpg", 39, 39, .rgb8, 0x5691423c);
+}
+
+test "tiff known answers: libtiff RGBA" {
+    const dir = "corpus/vendor/generated/tiff/";
+    try expectPixels(dir ++ "gray1-g4-lsb.tif", 32, 32, .rgba8_premul, 0x0da28714);
+    try expectPixels(dir ++ "gray1-g3-2d-fill.tif", 32, 32, .rgba8_premul, 0x0da28714);
+    try expectPixels(dir ++ "rgb8-planar-lzw-pred2.tif", 32, 32, .rgba8_premul, 0x2fb54036);
+    try expectPixels(dir ++ "rgb8-packbits-be-bigtiff-tiles.tif", 32, 32, .rgba8_premul, 0x2fb54036);
+    try expectPixels(dir ++ "rgb8-zip-bigtiff.tif", 32, 32, .rgba8_premul, 0x2fb54036);
 }
 
 test "a seeker reaches the format's decoder" {

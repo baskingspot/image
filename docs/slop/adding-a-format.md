@@ -190,8 +190,9 @@ few-bytes-at-a-time writer, for a target's own checks.
   including an empty or broken one, and stay cheap: it runs as each batch
   is taken, one worker at a time. Only inputs with a tolerance cost their
   pixels' memory. The run prints how many agreed only within it. `just oracle
-100000` runs every format, and `just oracle 20000 1 <fmt>` one; the gate is
-  0 mismatches.
+100000` runs every format, and `just oracle 20000 1 <fmt>` one. Capture
+  representative reference answers and minimized regressions in the format's
+  unit tests. CI runs those without building the oracle.
 - **MagickWand.** An oracle that reads through ImageMagick calls
   `magick_decode` (test/oracle/magick.c, declared in oracle.h) with the
   format to read as and whether warnings reject.
@@ -208,8 +209,8 @@ few-bytes-at-a-time writer, for a target's own checks.
 
 ## Checklist before pushing
 
-`just ci` passes; `just fuzz 600` finds nothing; `just oracle` reports 0
-mismatches; `just bench-compare` against the format's bar library is written
+`just ci` passes; `just fuzz 600` finds nothing; the new format's development
+oracle run reports 0 mismatches; `just bench-compare` against the format's bar library is written
 up with megapixels per second and peak RSS; the CHANGELOG bullet names the new
 namespace.
 

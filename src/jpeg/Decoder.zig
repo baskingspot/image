@@ -2006,6 +2006,129 @@ fn testDecode(file: []const u8, format: PixelFormat, options: Options, out: []u8
     return config;
 }
 
+// These files have no metadata containing marker-like bytes and no restarts.
+// Compare SOS headers and entropy data, not the layout of the table segments.
+fn testScan(rest: *[]const u8) ?[]const u8 {
+    const start = std.mem.find(u8, rest.*, "\xff\xda") orelse return null;
+    const scan = rest.*[start..];
+    var i: usize = 2 + std.mem.readInt(u16, scan[2..4], .big);
+    while (scan[i] != 0xff or scan[i + 1] == 0) i += 1;
+    rest.* = scan[i..];
+    return scan[0..i];
+}
+
+test "known answers: libjpeg-turbo baseline, optimized and progressive scans and pixels" {
+    // libjpeg-turbo 3.2.0, JSIMD_FORCENONE=1. cjpeg of P6 (RGB bytes
+    // i*71 mod 256) or P5 (gray below), maxval 255; djpeg -strict
+    // gives the pixels. Partial MCUs in both directions.
+    const encoder = @import("encode.zig");
+    var rgb: [5 * 3 * 3]u8 = undefined;
+    for (&rgb, 0..) |*v, i| v.* = @truncate(i * 71);
+    var rgba: [5 * 3 * 4]u8 = undefined;
+    for (0..15) |i| {
+        @memcpy(rgba[4 * i ..][0..3], rgb[3 * i ..][0..3]);
+        rgba[4 * i + 3] = @intCast(17 * i);
+    }
+    var gray = [_]u8{ 0, 255, 1, 64, 128, 127, 153, 119, 34, 34, 68, 68, 68, 68, 85, 119, 119, 119 };
+    const Case = struct { file: []const u8, src: PixelBuffer, options: encoder.EncodeOptions, pixels: []const u8 };
+    const cases = [_]Case{
+        .{
+            .file = @embedFile("testdata/base.jpg"),
+            .src = try PixelBuffer.init(&rgb, .rgb8, 5, 3),
+            .options = .{},
+            .pixels = &.{
+                40,  54,  83,  97,  85,  109, 249, 186, 197, 185, 146, 115, 112, 175, 68,
+                86,  99,  143, 143, 129, 164, 118, 49,  70,  233, 189, 160, 126, 186, 73,
+                136, 151, 220, 86,  71,  130, 177, 99,  138, 138, 86,  64,  164, 222, 99,
+            },
+        },
+        .{
+            .file = @embedFile("testdata/opt.jpg"),
+            .src = try PixelBuffer.init(&rgba, .rgba8, 5, 3),
+            .options = .{
+                .optimize = true,
+                .quality = 37,
+                .subsampling = .@"4:4:4",
+            },
+            .pixels = &.{
+                12, 82,  107, 205, 69,  93,  229, 151, 89, 145, 188, 83, 138, 161, 119,
+                40, 105, 173, 162, 80,  126, 219, 116, 85, 169, 142, 53, 146, 181, 89,
+                73, 132, 248, 97,  101, 164, 215, 74,  91, 212, 76,  24, 155, 207, 60,
+            },
+        },
+        .{
+            .file = @embedFile("testdata/prog.jpg"),
+            .src = try PixelBuffer.init(&rgb, .rgb8, 5, 3),
+            .options = .{
+                .progressive = true,
+                .quality = 88,
+                .subsampling = .@"4:2:2",
+            },
+            .pixels = &.{
+                88,  32,  93,  109, 84,  87,  182, 219, 106, 126, 194, 85,  94,  161, 177,
+                123, 80,  159, 169, 121, 163, 135, 72,  39,  233, 194, 101, 152, 176, 30,
+                98,  143, 228, 87,  80,  158, 205, 94,  160, 161, 57,  46,  205, 218, 68,
+            },
+        },
+        .{
+            .file = @embedFile("testdata/gray.jpg"),
+            .src = try PixelBuffer.init(&gray, .gray8, 9, 2),
+            .options = .{ .quality = 91 },
+            .pixels = &.{
+                0, 255, 0, 65, 127, 130, 153, 120, 34, 36, 67, 69, 66, 68, 79, 119, 118, 119,
+            },
+        },
+    };
+    for (cases) |c| {
+        const work = try testing.allocator.alloc(u8, encoder.workLen(c.options, c.src.width, c.src.height).?);
+        defer testing.allocator.free(work);
+        var buf: [2048]u8 = undefined;
+        var w: Io.Writer = .fixed(&buf);
+        try encoder.encode(&w, c.src, c.options, work);
+        var ref = c.file;
+        var got: []const u8 = w.buffered();
+        while (testScan(&ref)) |scan| {
+            try testing.expectEqualSlices(u8, scan, testScan(&got) orelse return error.MissingScan);
+        }
+        try testing.expectEqual(null, testScan(&got));
+        for ([_][]const u8{ c.file, w.buffered() }) |file| {
+            var out: [45]u8 = undefined;
+            const config = try testDecode(file, if (c.src.format == .gray8) .gray8 else .rgb8, .{}, &out);
+            try testing.expectEqual(.{ c.src.width, c.src.height }, .{ config.width, config.height });
+            try testing.expectEqualSlices(u8, c.pixels, out[0..c.pixels.len]);
+        }
+    }
+}
+
+test "known answers: 12-bit arithmetic with restarts and 16-bit lossless predictor 7" {
+    // Same 9x2 P5 as gray.jpg. libjpeg-turbo 3.2.0 cjpeg -arithmetic
+    // -restart 1B -precision 12 -quality 100, and -lossless 7 -precision 16.
+    // djpeg -strict P5 samples, scaled by round(v * 65535 / maxval).
+    var out: [18]u16 = undefined;
+    _ = try testDecode(@embedFile("testdata/arith.jpg"), .gray16, .{}, std.mem.sliceAsBytes(&out));
+    try testing.expectEqualSlices(u16, &.{
+        0,    65535, 256,   16452, 32920, 32631, 39321, 30583, 8738,
+        8722, 17476, 17476, 17476, 17492, 21845, 30583, 30583, 30583,
+    }, &out);
+    _ = try testDecode(@embedFile("testdata/loss.jpg"), .gray16, .{}, std.mem.sliceAsBytes(&out));
+    try testing.expectEqualSlices(u16, &.{
+        0,    65535, 257,   16448, 32896, 32639, 39321, 30583, 8738,
+        8738, 17476, 17476, 17476, 17476, 21845, 30583, 30583, 30583,
+    }, &out);
+}
+
+test "known answers: libultrahdr ISO gain map leaves the base image unchanged" {
+    // libultrahdr 1.4.0 ultrahdr_app -m 0 -w 8 -h 8 -p zero -M 0,
+    // 256 zero bytes as RGBA1010102. -m 1 accepts the complete pair;
+    // djpeg reads black. Only the base declares the gain map via MPF.
+    const pair = @embedFile("testdata/hdr.jpg");
+    var out: [8 * 8 * 3]u8 = undefined;
+    try testing.expect((try testDecode(pair, .rgb8, .{}, &out)).metadata.gain_map);
+    try testing.expectEqualSlices(u8, &@as([out.len]u8, @splat(0)), &out);
+    const second = std.mem.find(u8, pair, "\xff\xd9\xff\xd8").? + 2;
+    try testing.expect(!(try testDecode(pair[second..], .gray8, .{}, &out)).metadata.gain_map);
+}
+
 test "a tiny baseline file" {
     // 8×8 gray, one flat block of DC 0: every sample 128.
     const file = "\xff\xd8" ++

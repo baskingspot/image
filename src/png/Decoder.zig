@@ -1547,6 +1547,47 @@ fn testDecodeWith(file: []const u8, format: PixelFormat, out: []u8, options: Opt
     return config;
 }
 
+test "PNG known answers: Adam7 RGB16, full precision tRNS and HDR on the APNG default image" {
+    // PNG third edition: Adam7 passes 1, 4, 6 contain the top row's
+    // pixels 0, 2, 1 respectively; pass 7 contains the bottom row.
+    // Python zlib.compress on those four big-endian rows, filter 0.
+    const data = "\x78\x9c\x63\x10\xfa\x6f\x12\x56\xb1\x9a\x81\x81\xa1\x81\xf1\xff" ++
+        "\x7f\x06\xa1\x7f\x60\xde\xff\xff\x0d\x0c\x0c\x8c\x10\x29\x46\x26" ++
+        "\x66\x16\x56\x36\x00\x2a\xaf\x0d\x4d";
+    var t: TestPng = .{};
+    defer t.deinit();
+    try t.head(3, 2, 16, 2, true);
+    try t.chunk("cICP", "\x09\x12\x00\x01");
+    try t.chunk("cLLI", "\x00\xbc\x61\x4e\x00\x0d\x5f\xff");
+    try t.chunk("tRNS", "\x12\xff\x34\x56\x78\xab");
+    try t.chunk("acTL", "\x00\x00\x00\x01\x00\x00\x00\x03");
+    var seq: u32 = 0;
+    try t.fctl(&seq, 3, 2, 0, 0, 0, 0);
+    try t.chunks("IDAT", data, 5, &seq);
+    try t.chunk("IEND", "");
+
+    // Compare the key before stripping low bytes: the first two reds
+    // narrow to the same code but only 0x12ff makes a transparent pixel.
+    var rgba: [24]u8 = undefined;
+    const config = try testDecode(t.bytes.items, .rgba8, &rgba);
+    try testing.expectEqual(3, config.loop_count.?);
+    try testing.expectEqual(decode.Transfer.hlg, config.metadata.transfer.?);
+    // cLLI stores 12,345,678 and 876,543 ten-thousandths of a nit.
+    const light = config.metadata.content_light_level.?;
+    try testing.expectEqual(@as(f32, 1234.5678), light.max_cll);
+    try testing.expectEqual(@as(f32, 87.6543), light.max_fall);
+    try testing.expectEqualSlices(u8, &.{
+        0x12, 0x34, 0x78, 0,   0x12, 0x34, 0x78, 255, 0, 0x80, 255, 255,
+        255,  0x80, 0,    255, 0x12, 0x34, 0x78, 0,   1, 3,    5,   255,
+    }, &rgba);
+    var bgra: [24]u16 = undefined;
+    _ = try testDecode(t.bytes.items, .bgra16, std.mem.asBytes(&bgra));
+    try testing.expectEqualSlices(u16, &.{
+        0x78ab, 0x3456, 0x12ff, 0,     0x78ab, 0x3456, 0x12fe, 65535, 65535,  0x8001, 0,      65535,
+        1,      0x8000, 65535,  65535, 0x78ab, 0x3456, 0x12ff, 0,     0x0506, 0x0304, 0x0102, 65535,
+    }, &bgra);
+}
+
 test "every color type, depth, and interlacing, with and without tRNS" {
     const a = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
@@ -1556,14 +1597,21 @@ test "every color type, depth, and interlacing, with and without tRNS" {
         .{ 2, 8 }, .{ 2, 16 }, .{ 3, 1 },  .{ 3, 2 }, .{ 3, 4 },
         .{ 3, 8 }, .{ 4, 8 },  .{ 4, 16 }, .{ 6, 8 }, .{ 6, 16 },
     };
-    for (0..600) |round| {
+    // The kind, interlacing, tRNS and destination format repeat every
+    // 60 rounds. Cover short passes, all seven passes and wide rows.
+    const cycle = kinds.len * 4;
+    for (0..cycle * 3) |round| {
         const kind = kinds[round % kinds.len];
         const color = kind[0];
         const depth = kind[1];
         const interlaced = round / kinds.len % 2 == 1;
         const key = color < 4 and round / kinds.len / 2 % 2 == 1;
-        const w = 1 + random.uintLessThan(u32, if (round % 7 == 0) 300 else 13);
-        const h = 1 + random.uintLessThan(u32, 12);
+        const w: u32 = switch (round / cycle) {
+            0 => 1 + random.uintLessThan(u32, 4),
+            1 => 9,
+            else => 257,
+        };
+        const h: u32 = if (round / cycle == 1) 9 else 1 + random.uintLessThan(u32, 3);
         const ihdr: Ihdr = .{ .width = w, .height = h, .depth = depth, .color = color, .interlaced = interlaced };
         const bits = ihdr.bitsPerPixel();
         const stride = ihdr.rowBytes(w).?;

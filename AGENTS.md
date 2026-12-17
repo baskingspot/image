@@ -18,7 +18,7 @@ These decoders read untrusted files, so a hostile input must never crash, hang, 
 
 - Decoders allocate nothing: the caller passes the work memory and the pixel buffer, and a decoder states up front how much of each it needs. A dimension or size limit the caller sets is checked before any work.
 - No `@setRuntimeSafety(false)` and no unchecked pointer arithmetic in parsers. A measured hot loop may drop a check only where the bound is proven in the same function, with a comment saying why.
-- Every format gets a fuzz target from its first commit. Run `just fuzz` before pushing a format change; CI fuzzes on a schedule (`.github/workflows/fuzz.yml`), not on push (`docs/slop/plan.md`, Testing).
+- Every format gets a fuzz target from its first commit. Run `just fuzz` before pushing a format change. The GitHub fuzz workflow runs only by hand (`.github/workflows/fuzz.yml`).
 
 ## Performance
 
@@ -30,6 +30,8 @@ Speed and memory count equally. Each format's best implementation is the bar, on
 - A speed change that costs memory, or the reverse, is measured both ways and the trade written up; neither wins by default.
 
 ## Tests
+
+Keep CI independent of live reference libraries. Use `just oracle N SEED FORMAT...` during codec development and after algorithm changes. Turn disagreements into small deterministic unit tests with expectations derived from the specification or a named reference. Document where the answers came from and any tolerance. Use `nix develop .#reference` for direct access to the reference tools.
 
 Each decoder is checked differentially against its reference library on the same files: identical pixels for lossless formats, and for lossy ones identical pixels to the reference's output for the same decoding choices (IDCT, upsampling), or a stated error bound where the format allows implementation freedom. Each encoder's output must decode in the reference decoder to the input (lossless) or within the stated quality bound (lossy), and round-trip through our own decoder. Conformance suites (PngSuite, the JPEG and JPEG XL conformance sets, libwebp's and libtiff's test images) are vendored unmodified with their checksums in `THIRD_PARTY.md`; a file that cannot pass for a documented reason goes in a list in the test driver, with the reason.
 

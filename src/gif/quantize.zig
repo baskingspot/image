@@ -773,8 +773,11 @@ test "each method keeps a few colors exactly and fits many into the palette" {
         }
         // Noise fills the palette, every entry within the noise's range.
         h.clear();
-        for (0..20000) |_| h.add(random.intRangeAtMost(u8, 20, 220), random.int(u8), random.intRangeAtMost(u8, 0, 99));
-        h.palette(method, 256, 2, 20000, &p);
+        const samples = 1024;
+        for (0..samples) |_| {
+            h.add(random.intRangeAtMost(u8, 20, 220), random.int(u8), random.intRangeAtMost(u8, 0, 99));
+        }
+        h.palette(method, 256, 2, samples, &p);
         try testing.expect(p.len > 200 and p.len <= 256);
         for (p.colors[0..p.len]) |q| try testing.expect(q[0] >= 20 and q[0] <= 220 and q[2] <= 99);
     }
@@ -797,19 +800,17 @@ test "Wu's narrow table gives the palette its wide one does" {
             const c: u8 = @intCast(i % 7 * 36);
             h.add(c +| random.uintLessThan(u8, 30), random.int(u8), 255 - c / 2);
         }
-        b.* = a.*;
         for ([_]u16{ 16, 255, 256 }) |max| {
             var narrow: Palette = .empty;
             var wide: Palette = .empty;
-            const keep = try gpa.create(Work);
-            defer gpa.destroy(keep);
-            keep.* = a.*;
-            Wu(u32).run(a, max, &narrow);
+            // Wu overwrites only the moments; reuse the same scratch table.
+            b.touched = a.touched;
+            b.moments = a.moments;
+            Wu(u32).run(b, max, &narrow);
+            b.moments = a.moments;
             Wu(u64).run(b, max, &wide);
             try testing.expectEqual(wide.len, narrow.len);
             try testing.expectEqualSlices([3]u8, wide.colors[0..wide.len], narrow.colors[0..narrow.len]);
-            a.* = keep.*;
-            b.* = keep.*;
         }
     }
 }

@@ -33,4 +33,5 @@ test {
     _ = @import("encode_entropy.zig");
     _ = @import("encode_modular.zig");
     _ = @import("encode.zig");
+    _ = @import("known_answers.zig");
 }

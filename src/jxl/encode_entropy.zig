@@ -1015,10 +1015,11 @@ fn moveToFront(map: []const u8, out: []Token) void {
 
 const BitReader = @import("BitReader.zig");
 const Arena = @import("Arena.zig");
+const test_work = @import("test_work.zig");
 
 fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) !void {
-    const mem_buf = try testing.allocator.alloc(u8, 4 << 20);
-    defer testing.allocator.free(mem_buf);
+    const mem_buf = try test_work.alloc(4 << 20);
+    defer test_work.free(mem_buf);
     var mem: Bump = .init(mem_buf);
     var h: Histograms = try .init(&mem, num_contexts);
     h.addTokens(tokens, options.config);
@@ -1039,8 +1040,8 @@ fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) 
     var r: Io.Reader = .fixed(w.bytes());
     var br: BitReader = .init(&r, null);
     _ = try br.bits(16);
-    const arena_buf = try testing.allocator.alloc(u8, 8 << 20);
-    defer testing.allocator.free(arena_buf);
+    const arena_buf = try test_work.alloc(8 << 20);
+    defer test_work.free(arena_buf);
     var arena: Arena = .init(arena_buf);
     const dcode = try entropy.Code.read(&br, &arena, num_contexts);
     var rd = try entropy.Reader.init(&dcode, &br, &arena, 0, tokens.len);

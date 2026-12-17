@@ -1727,8 +1727,9 @@ fn psnrVisible(a: []const u8, b: []const u8, comptime bpp: usize) f64 {
 }
 
 test "a smooth image round-trips at every effort, better at higher quality" {
-    const w = 77;
-    const h = 45;
+    // Two full macroblocks across and partial edges in both directions.
+    const w = 35;
+    const h = 29;
     var px: [w * h * 3]u8 = undefined;
     for (0..h) |y| for (0..w) |x| {
         const i = (y * w + x) * 3;

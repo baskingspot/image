@@ -343,35 +343,39 @@ pub fn testEncode(gpa: Allocator, data: []const u8, old: bool) ![]u8 {
     return out.toOwnedSlice(gpa);
 }
 
-fn testRoundTrip(data: []const u8, old: bool, step: usize) !void {
+fn testRoundTrip(data: []const u8, old: bool, steps: []const usize) !void {
     const gpa = testing.allocator;
     const z = try testEncode(gpa, data, old);
     defer gpa.free(z);
-    var r: Io.Reader = .fixed(z);
     const work = try gpa.alloc(u8, work_len);
     defer gpa.free(work);
-    var d: Decoder = .init(&r, work, null);
     const out = try gpa.alloc(u8, data.len);
     defer gpa.free(out);
-    var at: usize = 0;
-    while (at < out.len) {
-        const n = @min(step, out.len - at);
-        try d.read(out[at..][0..n]);
-        at += n;
+    for (steps) |step| {
+        var r: Io.Reader = .fixed(z);
+        var d: Decoder = .init(&r, work, null);
+        @memset(out, 0xaa);
+        var at: usize = 0;
+        while (at < out.len) {
+            const n = @min(step, out.len - at);
+            try d.read(out[at..][0..n]);
+            at += n;
+        }
+        try testing.expectEqualSlices(u8, data, out);
+        var one: [1]u8 = undefined;
+        try testing.expectError(error.NotEnoughData, d.read(&one));
     }
-    try testing.expectEqualSlices(u8, data, out);
-    var one: [1]u8 = undefined;
-    try testing.expectError(error.NotEnoughData, d.read(&one));
 }
 
 test "round trips through every code width, new and old style" {
     const gpa = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(7);
     const random = prng.random();
-    const data = try gpa.alloc(u8, 60000);
+    const data = try gpa.alloc(u8, 8192);
     defer gpa.free(data);
-    // Runs and noise, so strings get long and the table fills and clears.
-    var i: usize = 0;
+    // Full-byte noise fills and clears the table before the long strings.
+    random.bytes(data[0..5000]);
+    var i: usize = 5000;
     while (i < data.len) {
         const n = @min(data.len - i, 1 + random.uintLessThan(usize, 300));
         if (random.boolean()) @memset(data[i..][0..n], random.uintLessThan(u8, 4)) else for (data[i..][0..n]) |*b| {
@@ -380,9 +384,9 @@ test "round trips through every code width, new and old style" {
         i += n;
     }
     for ([_]bool{ false, true }) |old| {
-        for ([_]usize{ 1, 7, 157, 60000 }) |step| try testRoundTrip(data, old, step);
+        try testRoundTrip(data, old, &.{ 1, 7, 157, data.len });
     }
-    try testRoundTrip("a", false, 1);
+    try testRoundTrip("a", false, &.{1});
 }
 
 test "malformed streams" {

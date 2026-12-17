@@ -1323,13 +1323,14 @@ fn sortPalette(pal: *Palette) void {
 // Tests: images round trip through our decoder.
 
 const Decoder = @import("Decoder.zig");
+const test_work = @import("test_work.zig");
 
 fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, effort: Effort) !void {
     const gpa = testing.allocator;
     const src = try PixelBuffer.init(@constCast(pixels), format, width, height);
     const len = workLen(.{ .effort = effort }, width, height).?;
-    const work = try gpa.alloc(u8, len);
-    defer gpa.free(work);
+    const work = try test_work.alloc(len);
+    defer test_work.free(work);
     var aw: Io.Writer.Allocating = .init(gpa);
     defer aw.deinit();
     try encode(&aw.writer, src, .{ .effort = effort }, work);
@@ -1345,8 +1346,8 @@ fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, e
     defer gpa.free(got);
     const want = try gpa.alloc(u8, n);
     defer gpa.free(want);
-    const dwork = try gpa.alloc(u8, config.work_len);
-    defer gpa.free(dwork);
+    const dwork = try test_work.alloc(config.work_len);
+    defer test_work.free(dwork);
     const dst = try PixelBuffer.init(got, config.native, width, height);
     _ = try d.decodeFrame(dst, dwork);
     const conv: Converter = .init(config.native, format);
@@ -1391,9 +1392,9 @@ test "images round trip through our decoder" {
     const Case = struct { w: u32, h: u32, kind: u8 };
     const cases = [_]Case{
         .{ .w = 1, .h = 1, .kind = 1 },
-        .{ .w = 17, .h = 9, .kind = 1 },
-        .{ .w = 100, .h = 12, .kind = 0 },
-        .{ .w = 17, .h = 9, .kind = 2 },
+        .{ .w = 9, .h = 5, .kind = 1 },
+        .{ .w = 19, .h = 6, .kind = 0 },
+        .{ .w = 15, .h = 6, .kind = 2 },
     };
     for (formats) |f| {
         for (cases) |c| {
@@ -1412,17 +1413,24 @@ test "images round trip through our decoder" {
 
 test "several groups" {
     const gpa = testing.allocator;
-    // Cross both group boundaries, leaving one pixel on each edge.
-    const px = try testImage(gpa, .rgba8, 257, 257, 0);
-    defer gpa.free(px);
-    try roundTrip(.rgba8, 257, 257, px, .default);
-    const px2 = try testImage(gpa, .rgb8, 17, 260, 2);
+    // Cross both group boundaries, leaving one pixel on each edge. A
+    // distinct color per group makes swapped edges and corners visible.
+    var px: [257][257][4]u8 = undefined;
+    for (px[0..256]) |*row| {
+        @memset(row[0..256], .{ 10, 20, 30, 255 });
+        row[256] = .{ 50, 60, 70, 128 };
+    }
+    @memset(px[256][0..256], .{ 90, 100, 110, 64 });
+    px[256][256] = .{ 130, 140, 150, 0 };
+    try roundTrip(.rgba8, 257, 257, std.mem.asBytes(&px), .default);
+    const px2 = try testImage(gpa, .rgb8, 3, 260, 2);
     defer gpa.free(px2);
-    try roundTrip(.rgb8, 17, 260, px2, .best);
+    try roundTrip(.rgb8, 3, 260, px2, .best);
     // Groups of their own kinds: noise, few colors, and a gradient, so
     // that groups take palettes and color transforms of their own.
     const w = 577;
-    const h = 33;
+    // Five rows put the noise group above even default's 1024 colors.
+    const h = 5;
     const px3 = try testImage(gpa, .rgba8, w, h, 1);
     defer gpa.free(px3);
     for (0..h) |y| {

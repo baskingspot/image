@@ -206,6 +206,30 @@ fn testEncode(src: PixelBuffer, out: []u8) ![]u8 {
     return w.buffered();
 }
 
+test "known answers: qoi.h encoder bytes for RGB and RGBA across spans" {
+    // corpus/gen/qoi.sh runs qoi.h's qoiconv on these PngSuite images.
+    // Decode the original PNG, not the file whose bytes we want to match.
+    const png = @import("../png/Decoder.zig");
+    const gpa = testing.allocator;
+    inline for (.{ "f03n2c08", "basn6a08" }, .{ PixelFormat.rgb8, PixelFormat.rgba8 }) |name, fmt| {
+        const png_path = "corpus/vendor/pngsuite/" ++ name ++ ".png";
+        const input = try Io.Dir.cwd().readFileAlloc(testing.io, png_path, gpa, .limited(8192));
+        defer gpa.free(input);
+        const qoi_path = "corpus/vendor/generated/qoi/" ++ name ++ ".qoi";
+        const want = try Io.Dir.cwd().readFileAlloc(testing.io, qoi_path, gpa, .limited(8192));
+        defer gpa.free(want);
+        var r: Io.Reader = .fixed(input);
+        var d = png.init(&r, .{});
+        const work = try gpa.alloc(u8, (try d.decodeConfig()).work_len);
+        defer gpa.free(work);
+        var pixels: [32 * 32 * 4]u8 = undefined;
+        const src = try PixelBuffer.init(&pixels, fmt, 32, 32);
+        try testing.expect(try d.decodeFrame(src, work) != null);
+        var out: [8192]u8 = undefined;
+        try testing.expectEqualSlices(u8, want, try testEncode(src, &out));
+    }
+}
+
 test "every chunk kind, as qoi.h writes them" {
     // The pixels of the decoder's "every chunk kind" test, plus a first
     // pixel equal to the starting one (a run that does not enter the

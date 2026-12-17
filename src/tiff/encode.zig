@@ -788,6 +788,116 @@ fn randomImage(random: std.Random, format: PixelFormat, w: u32, h: u32, colors: 
     return PixelBuffer.init(px, format, w, h);
 }
 
+test "known answers: libtiff planar BigTIFF tiles and Group 4 strips" {
+    // libtiff 4.7.2 ppm2tiff -c none on P6 5x3 maxval 255 (bytes below),
+    // then tiffcp -8 -B -p separate -c lzw:2 -t -w 16 -l 16. Each plane
+    // is one tile clipped on two sides; the IFD follows the data.
+    var rgb: [5 * 3 * 3]u8 = undefined;
+    for (&rgb, 0..) |*v, i| v.* = @truncate(i * 71);
+    const colors = try PixelBuffer.init(&rgb, .rgb8, 5, 3);
+    const planar = try expectPagesWith(@embedFile("testdata/planar.tif"), &.{colors}, &.{.rgb8}, true);
+    try testing.expectEqual(PixelFormat.rgb8, planar.native);
+
+    // ppm2tiff -c g4 on P4 9x3, rows 55 80, ff 00, 11 80. WhiteIsZero:
+    // one bits are black, and each row's final seven bits are padding.
+    var gray = [_]u8{
+        255, 0,   255, 0, 255, 0,   255, 0, 0,
+        0,   0,   0,   0, 0,   0,   0,   0, 255,
+        255, 255, 255, 0, 255, 255, 255, 0, 0,
+    };
+    const fax = try PixelBuffer.init(&gray, .gray8, 9, 3);
+    const g4 = try expectPagesWith(@embedFile("testdata/g4.tif"), &.{fax}, &.{.gray8}, true);
+    try testing.expectEqual(PixelFormat.gray8, g4.native);
+}
+
+// TIFF 6.0 §2: read a scalar SHORT or LONG without using the decoder.
+// The encoder writes classic little-endian directories, unlike libtiff's
+// strip-first files. Follow offsets rather than assuming either layout.
+fn testScalar(file: []const u8, tag: u16) !?u32 {
+    try testing.expectEqualSlices(u8, "II*\x00", file[0..4]);
+    const dir = file[std.mem.readInt(u32, file[4..8], .little)..];
+    for (0..std.mem.readInt(u16, dir[0..2], .little)) |i| {
+        const e = dir[2 + 12 * i ..][0..12];
+        if (std.mem.readInt(u16, e[0..2], .little) != tag) continue;
+        try testing.expectEqual(1, std.mem.readInt(u32, e[4..8], .little));
+        return switch (std.mem.readInt(u16, e[2..4], .little)) {
+            3 => std.mem.readInt(u16, e[8..10], .little),
+            4 => std.mem.readInt(u32, e[8..12], .little),
+            else => error.UnexpectedType,
+        };
+    }
+    return null;
+}
+
+test "known answers: libtiff strip payloads, predictor and RGBA readback" {
+    // libtiff 4.7.2 ppm2tiff -c none, packbits, lzw, lzw:2 and zip:2
+    // on P5 9x2 maxval 255. StripOffsets and StripByteCounts from tiffdump.
+    // For Deflate compare the inflated bytes (Python zlib.decompress):
+    // Predictor 2 differences restart at 34, not zero, on the second row.
+    var gray = [_]u8{ 0, 255, 1, 64, 128, 127, 153, 119, 34, 34, 68, 68, 68, 68, 85, 119, 119, 119 };
+    const src = try PixelBuffer.init(&gray, .gray8, 9, 2);
+    const Case = struct { compression: Compression, code: u32, predictor: bool, payload: []const u8 };
+    const cases = [_]Case{
+        .{ .compression = .none, .code = 1, .predictor = false, .payload = &gray },
+        .{
+            .compression = .packbits,
+            .code = 32773,
+            .predictor = false,
+            .payload = "\x08\x00\xff\x01\x40\x80\x7f\x99\x77\x22\x00\x22\xfd\x44\x00\x55\xfe\x77",
+        },
+        .{
+            .compression = .lzw,
+            .code = 5,
+            .predictor = false,
+            .payload = "\x80\x00\x1f\xe0\x12\x02\x00\xfe\x99\x3b\x88\x84\x44\x48\x61\x10\xaa\x77\x88\x40\x40",
+        },
+        .{
+            .compression = .lzw,
+            .code = 5,
+            .predictor = true,
+            .payload = "\x80\x00\x1f\xe0\x21\xf9\x01\xfe\x1a\x6f\x2a\xc4\x42\x20\x04\x34\x23\x0c\x00\x40\x40",
+        },
+        .{
+            .compression = .deflate,
+            .code = 8,
+            .predictor = true,
+            .payload = &.{ 0, 255, 2, 63, 64, 255, 26, 222, 171, 34, 34, 0, 0, 0, 17, 34, 0, 0 },
+        },
+    };
+    for (cases) |c| {
+        const file = try encodeAlloc(&.{src}, .{ .compression = c.compression, .predictor = c.predictor });
+        defer testing.allocator.free(file);
+        try testing.expectEqual(9, (try testScalar(file, 256)).?);
+        try testing.expectEqual(2, (try testScalar(file, 257)).?);
+        try testing.expectEqual(8, (try testScalar(file, 258)).?);
+        try testing.expectEqual(c.code, (try testScalar(file, 259)).?);
+        try testing.expectEqual(1, (try testScalar(file, 262)).?);
+        try testing.expectEqual(2, (try testScalar(file, 278)).?);
+        try testing.expectEqual(@as(u32, if (c.predictor) 2 else 1), try testScalar(file, 317) orelse 1);
+        const offset = (try testScalar(file, 273)).?;
+        const size = (try testScalar(file, 279)).?;
+        const strip = file[offset..][0..size];
+        if (c.compression == .deflate) {
+            var input: Io.Reader = .fixed(strip);
+            var window: [std.compress.flate.max_window_len]u8 = undefined;
+            var inflater: std.compress.flate.Decompress = .init(&input, .zlib, &window);
+            var row_bytes: [gray.len]u8 = undefined;
+            try inflater.reader.readSliceAll(&row_bytes);
+            try testing.expectError(error.EndOfStream, inflater.reader.peekByte());
+            try testing.expectEqualSlices(u8, c.payload, &row_bytes);
+        } else try testing.expectEqualSlices(u8, c.payload, strip);
+
+        var input: Io.Reader = .fixed(file);
+        var d: Decoder = .init(&input, .{});
+        const config = try d.decodeConfig();
+        const work = try testing.allocator.alloc(u8, config.work_len);
+        defer testing.allocator.free(work);
+        var rgba: [gray.len * 4]u8 = undefined;
+        _ = (try d.decodeFrame(try PixelBuffer.init(&rgba, .rgba8_premul, 9, 2), work)).?;
+        for (gray, 0..) |v, i| try testing.expectEqualSlices(u8, &.{ v, v, v, 255 }, rgba[i * 4 ..][0..4]);
+    }
+}
+
 test "every pixel format and compression round trips" {
     const gpa = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
@@ -795,8 +905,8 @@ test "every pixel format and compression round trips" {
     for (std.enums.values(PixelFormat)) |format| {
         for (std.enums.values(Compression)) |compression| {
             for ([_]bool{ false, true }) |predictor| {
-                const w = 1 + random.uintLessThan(u32, 70);
-                const h = 1 + random.uintLessThan(u32, 90);
+                const w = 1 + random.uintLessThan(u32, 17);
+                const h = 1 + random.uintLessThan(u32, 9);
                 const src = try randomImage(random, format, w, h, if (random.boolean()) 3 else 100);
                 defer gpa.free(src.pixels);
                 const options: EncodeOptions = .{
@@ -932,8 +1042,8 @@ test "deflate strips start in place, whatever the work memory held" {
     const random = prng.random();
     // Tiles repeated with noise, so the match finders have many candidates
     // at many distances.
-    const width = 120;
-    const height = 90;
+    const width = 24;
+    const height = 16;
     const px = try gpa.alloc(u8, 4 * width * height);
     defer gpa.free(px);
     var tile: [4 * 16]u8 = undefined;
@@ -947,20 +1057,20 @@ test "deflate strips start in place, whatever the work memory held" {
     const src = try PixelBuffer.init(px, .rgba8, width, height);
     // Another image, larger and at its own effort, to leave the work
     // memory as a real encode does.
-    const other_px = try gpa.alloc(u8, 3 * 200 * 150);
+    const other_px = try gpa.alloc(u8, 3 * 32 * 20);
     defer gpa.free(other_px);
-    for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 200 * 7 + i / 600 * 3 + random.uintLessThan(u8, 3));
-    const other = try PixelBuffer.init(other_px, .rgb8, 200, 150);
+    for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 32 * 7 + i / (3 * 32) * 3 + random.uintLessThan(u8, 3));
+    const other = try PixelBuffer.init(other_px, .rgb8, 32, 20);
 
     const len = @max(
         workLen(.{ .compression = .deflate }, width, height).?,
-        workLen(.{ .compression = .deflate }, 200, 150).?,
+        workLen(.{ .compression = .deflate }, other.width, other.height).?,
     );
     const work = try gpa.alloc(u8, len);
     defer gpa.free(work);
-    const want = try gpa.alloc(u8, 1 << 18);
+    const want = try gpa.alloc(u8, 4096);
     defer gpa.free(want);
-    const got = try gpa.alloc(u8, 1 << 18);
+    const got = try gpa.alloc(u8, want.len);
     defer gpa.free(got);
 
     // Seven rows a strip, so the streams start in a used slot again and

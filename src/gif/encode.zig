@@ -816,13 +816,13 @@ test "a still with at most 256 colors comes back exactly, from any format, inter
 
 test "a still with more colors is quantized by each method, with and without dithering" {
     const gpa = testing.allocator;
-    const w = 64;
-    const h = 48;
+    const w = 19;
+    const h = 17;
     const rgb = try gpa.alloc(u8, w * h * 3);
     defer gpa.free(rgb);
-    // A smooth gradient: thousands of colors.
+    // More than 256 distinct histogram cells, not just distinct colors.
     for (0..h) |y| for (0..w) |x| {
-        rgb[(y * w + x) * 3 ..][0..3].* = .{ @intCast(x * 4), @intCast(y * 5), @intCast((x + y) * 2) };
+        rgb[(y * w + x) * 3 ..][0..3].* = .{ @intCast(x * 11), @intCast(y * 11), @intCast((x + y) * 5) };
     };
     const src = try PixelBuffer.init(rgb, .rgb8, w, h);
     const quantizers = [_]Quantizer{ .wu, .median_cut, .octree };
@@ -840,6 +840,87 @@ test "a still with more colors is quantized by each method, with and without dit
         try testing.expect(sq / (w * h * 3) < 30);
         for (0..w * h) |i| try testing.expectEqual(255, all.canvases[0][i * 4 + 3]);
     };
+}
+
+test "known answers: GIF89a still at the binary alpha threshold" {
+    var pixels = [_]u8{ 3, 2, 1, 128, 6, 5, 4, 127 };
+    const src = try PixelBuffer.init(&pixels, .bgra8, 2, 1);
+    const file = try encodeAlloc(testing.allocator, src, .{});
+    defer testing.allocator.free(file);
+    // GIF89a sections 18-23: two global entries, RGB not BGR, and
+    // transparent index 1. The unused entry's color does not matter.
+    try testing.expectEqual(0x80, file[10] & 0x87);
+    try testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, file[13..16]);
+    try testing.expectEqualSlices(u8, &.{ 0x21, 0xf9, 4, 1, 0, 0, 1, 0 }, file[19..27]);
+    // Appendix F: after the image descriptor, minimum size 2, a
+    // two-byte block, then clear, opaque, transparent, end (LSB first).
+    try testing.expectEqualSlices(u8, &.{ 2, 2 }, file[37..39]);
+    const codes = std.mem.readInt(u16, file[39..41], .little);
+    try testing.expectEqual(4 | (0 << 3) | (1 << 6) | (5 << 9), codes & 0xfff);
+    var r: Io.Reader = .fixed(file);
+    var d: Decoder = .init(&r, .{});
+    const config = try d.decodeConfig();
+    const work = try testing.allocator.alloc(u8, config.work_len);
+    defer testing.allocator.free(work);
+    try testing.expect((try d.decodeFrame(src, work)) != null);
+    try testing.expectEqualSlices(u8, &.{ 3, 2, 1, 255, 0, 0, 0, 0 }, &pixels);
+}
+
+test "known answers: giflib local transparency, previous and background between canvases" {
+    // GIF89a sections 18-23 and Appendix F, checked with giflib 6.1.3
+    // giftext -p. LSB first: clear 4, literals 010, 010, 101 or 1,
+    // then end 5 (four bits after three literals, otherwise three).
+    const row = "\x2c\x00\x00\x00\x00\x03\x00\x01\x00";
+    const overlay = "\x21\xf9\x04\x0d\x02\x00\x01\x00" ++ row ++ "\x80\x00\xff\x00";
+    const file = "GIF89a\x03\x00\x01\x00\xf0\x00\x00\xff\x00\x00\x00\x00\xff" ++
+        "\x21\xf9\x04\x04\x01\x00\x00\x00" ++ row ++ "\x00\x02\x02\x44\x50\x00" ++
+        overlay ++ "\x00\x00\x00\x02\x02\x44\x50\x00" ++
+        "\x21\xf9\x04\x09\x03\x00\x01\x00" ++ row ++ "\x00\x02\x02\x0c\x52\x00" ++
+        "\x21\xf9\x04\x04\x04\x00\x00\x00\x2c\x01\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x4c\x01\x00\x3b";
+    const red = "\xff\x00\x00\xff";
+    const blue = "\x00\x00\xff\xff";
+    const green = "\x00\xff\x00\xff";
+    const clear = "\x00\x00\x00\x00";
+    // Restore the red ends before drawing the third frame's red center;
+    // clear its entire rectangle to transparent before drawing the blue.
+    const want = [_][]const u8{ red ++ blue ++ red, green ++ blue ++ green, red ++ red ++ red, clear ++ blue ++ clear };
+    const disposals = [_]decode.Frame.Disposal{ .none, .previous, .background, .none };
+    const gpa = testing.allocator;
+    const original = try decodeAll(gpa, file);
+    defer freeAll(gpa, original);
+    try testing.expectEqual(want.len, original.canvases.len);
+    var frames: [4]AnimationFrame = undefined;
+    for (&frames, 0..) |*f, i| {
+        try testing.expectEqualSlices(u8, want[i], original.canvases[i]);
+        try testing.expectEqual(disposals[i], original.frames[i].disposal);
+        try testing.expectEqual((i + 1) * 7_056_000, original.frames[i].duration);
+        f.* = .{
+            .pixels = try PixelBuffer.init(original.canvases[i], .rgba8, 3, 1),
+            .duration = original.frames[i].duration,
+            .disposal = disposals[i],
+            .x = 0,
+            .y = 0,
+        };
+    }
+    var buf: [256]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    const work = try gpa.alloc(u8, workLen(.{}, 3, 1).?);
+    defer gpa.free(work);
+    try encodeAnimation(&w, 3, 1, &frames, .{}, work);
+    // The unchanged blue center must be transparent index 1 in the
+    // green overlay. Check its GCE, descriptor and first local entry
+    // directly, without fixing the unused color or the LZW encoding.
+    try testing.expect(std.mem.find(u8, w.buffered(), overlay) != null);
+    const back = try decodeAll(gpa, w.buffered());
+    defer freeAll(gpa, back);
+    try testing.expectEqual(want.len, back.canvases.len);
+    for (want, 0..) |canvas, i| {
+        try testing.expectEqualSlices(u8, canvas, back.canvases[i]);
+        try testing.expectEqual(disposals[i], back.frames[i].disposal);
+        try testing.expectEqual(frames[i].duration, back.frames[i].duration);
+    }
+    try testing.expectEqual(1, back.frames[3].x);
+    try testing.expectEqual(1, back.frames[3].width);
 }
 
 test "an animation keeps every frame, crops to what changes, and stores its timing" {
@@ -993,13 +1074,14 @@ test "exact GIF remaps rows beyond the index storage in both row orders" {
         const work = try gpa.alloc(u8, layout.total);
         defer gpa.free(work);
         // Only whole rows fit. Interlacing visits kept and remapped rows out of order.
-        for ([_]usize{ 0, w, 2 * w + 1, w * h }) |capacity| {
+        for ([_]usize{ 0, w, 2 * w + 1, w * h - 1, w * h }) |capacity| {
             errdefer print("interlace {} spill {d}\n", .{ interlace, capacity });
             var aw: Io.Writer.Allocating = .init(gpa);
             defer aw.deinit();
             var s = bindState(layout, &aw.writer, w, h, false, options, work);
             s.spill = s.spill[0..capacity];
             try writeFrames(&s, &.{frame});
+            try testing.expectEqual(capacity / w, s.spilled_rows);
             const all = try decodeAll(gpa, aw.written());
             defer freeAll(gpa, all);
             try testing.expectEqualSlices(u8, &want, all.canvases[0]);
@@ -1018,8 +1100,12 @@ test "an exact image too large to keep all its indices while counting comes back
     const random = prng.random();
     var colors: [250][4]u8 = undefined;
     for (&colors) |*c| random.bytes(c);
-    // Short runs, so rows differ, and transparency.
-    for (0..n) |i| rgba[i * 4 ..][0..4].* = colors[(i / 7 + i / w * 3 + random.uintLessThan(usize, 3)) % 250];
+    // Short runs, so rows differ, and transparency. Draw noise a row at a time.
+    var noise: [w]u8 = undefined;
+    for (0..h) |y| {
+        random.bytes(&noise);
+        for (noise, 0..) |v, x| rgba[(y * w + x) * 4 ..][0..4].* = colors[(x / 7 + y * 3 + v % 3) % 250];
+    }
     const want = try gpa.dupe(u8, rgba);
     defer gpa.free(want);
     binarize(want);
@@ -1031,6 +1117,6 @@ test "an exact image too large to keep all its indices while counting comes back
         defer gpa.free(file);
         const all = try decodeAll(gpa, file);
         defer freeAll(gpa, all);
-        try testing.expectEqualSlices(u8, want, all.canvases[0]);
+        if (!std.mem.eql(u8, want, all.canvases[0])) return testing.expectEqualSlices(u8, want, all.canvases[0]);
     }
 }

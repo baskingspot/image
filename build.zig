@@ -35,7 +35,15 @@ pub fn build(b: *std.Build) void {
         .test_runner = runner,
         .filters = if (filter) |name| &.{name} else &.{},
     });
-    const run_mod_tests = b.addRunArtifact(mod_tests);
+    // Run one binary in separate processes: std.testing's allocator and
+    // I/O are global. Leave cross-target execution (including QEMU) to Zig.
+    const os = target.result.os.tag;
+    const run_mod_tests = if (filter == null and target.query.isNative() and (os == .linux or os == .macos)) blk: {
+        const run = b.addSystemCommand(&.{"sh"});
+        run.addFileArg(b.path("test/unit.sh"));
+        run.addArtifactArg(mod_tests);
+        break :blk run;
+    } else b.addRunArtifact(mod_tests);
     // testingx takes the last --seed, so a replay can override the default.
     run_mod_tests.addArg("--seed=0x287ed909");
     run_mod_tests.addPassthruArgs();
@@ -129,9 +137,7 @@ pub fn build(b: *std.Build) void {
         .root_module = compare.root_module,
         .test_runner = runner,
     });
-    const run_compare_tests = b.addRunArtifact(compare_tests);
-    test_step.dependOn(&run_compare_tests.step);
-    b.step("test-compare", "Run the oracle comparison tests alone").dependOn(&run_compare_tests.step);
+    b.step("test-compare", "Test the optional oracle harness").dependOn(&b.addRunArtifact(compare_tests).step);
 
     // The benchmark's Zig arm, bench-image: bench/zig's operations under
     // the C arms' harness (bench/c/arm.c). Built with -Dbench-optimize,

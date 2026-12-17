@@ -66,7 +66,23 @@
               config.devShells."zig-0-17"
             ];
 
-            # Project-specific tools.
+            packages = with pkgs; [
+              # Format and lint the comparison arms without building them.
+              cargo
+              rustfmt
+              go
+              qemu-user
+              curl
+              unzip
+              # `just bench-compare` runs the built arms in this shell.
+              goperf
+              util-linux
+              time
+            ];
+          };
+
+          devShells.reference = pkgs.mkShell {
+            inputsFrom = [ config.devShells.default ];
             packages = with pkgs; [
               # The oracles and C comparison arms (bench/README.md), built
               # with the shell's cc and found with pkg-config or, for the
@@ -99,21 +115,7 @@
               gifski
               # libvips, a resize arm (its reduce operations).
               vips
-              # The Rust (image, zune-image) and Go (image) arms.
-              cargo
               rustc
-              rustfmt
-              go
-              # `just bench-compare`: goperf supplies benchstat, util-linux
-              # taskset, time is GNU time for peak RSS, and curl and unzip
-              # fetch the corpora.
-              goperf
-              util-linux
-              time
-              curl
-              unzip
-              # `just test-be` runs the tests on a big-endian target.
-              qemu-user
             ];
 
             # mozjpeg, the JPEG encoder's size bar, kept off PATH and

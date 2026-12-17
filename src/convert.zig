@@ -909,10 +909,10 @@ test "every SIMD path gives the general path's bytes" {
                     const got = got_buf[offset..][0 .. 201 * 16];
                     @memset(got, 0xAA);
                     c.run(got, &src, n);
-                    testing.expectEqualSlices(u8, want[0..len], got[0..len]) catch |err| {
+                    if (!std.mem.eql(u8, want[0..len], got[0..len])) {
                         print("{t} from {t}, {d} pixels at offset {d}\n", .{ d, s, n, offset });
-                        return err;
-                    };
+                        return testing.expectEqualSlices(u8, want[0..len], got[0..len]);
+                    }
                     // Nothing past the last pixel is written.
                     try testing.expectEqual(0xAA, got[len]);
                 }

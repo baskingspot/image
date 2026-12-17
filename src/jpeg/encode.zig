@@ -1082,6 +1082,28 @@ test "RGB to YCbCr in vectors and the padding agree with the formula" {
     }
 }
 
+test "known answers: Exif and an ICC profile one byte past a full APP2" {
+    // Exif's APP1 length includes the two length bytes and six-byte ID.
+    // libjpeg-turbo 3.2.0 cjpeg -icc on 65519 zero bytes and 'X' gives
+    // these two APP2 headers, including one-based sequence and total.
+    var profile: [65520]u8 = @splat(0);
+    profile[65519] = 'X';
+    const options: EncodeOptions = .{ .exif = "II*\x00\x08\x00\x00\x00", .icc = &profile };
+    var pixel = [_]u8{128};
+    var buf: [67_000]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    const work = try testing.allocator.alloc(u8, workLen(options, 1, 1).?);
+    defer testing.allocator.free(work);
+    try encode(&w, try PixelBuffer.init(&pixel, .gray8, 1, 1), options, work);
+    const file = w.buffered();
+    try testing.expect(std.mem.find(u8, file, "\xff\xe1\x00\x10Exif\x00\x00II*\x00\x08\x00\x00\x00") != null);
+    const first = "\xff\xe2\xff\xffICC_PROFILE\x00\x01\x02";
+    const at = std.mem.find(u8, file, first) orelse return error.MissingProfile;
+    const data = file[at + first.len ..];
+    try testing.expectEqualSlices(u8, profile[0..65519], data[0..65519]);
+    try testing.expect(std.mem.startsWith(u8, data[65519..], "\xff\xe2\x00\x11ICC_PROFILE\x00\x02\x02X"));
+}
+
 test "downsampling alternates its rounding" {
     // 24 outputs: one 16-wide step and one 8-wide.
     var a: [48]u8 = undefined;

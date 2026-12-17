@@ -1596,15 +1596,20 @@ fn testDecode(file: []const u8, pages: []const TestPage, seek: bool) !void {
 }
 
 test "strips and tiles, chunky and planar, each compression and predictor, both byte orders, classic and BigTIFF" {
-    const gpa = testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const gpa = arena.allocator();
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
     const compressions = [_]u16{ 1, 5, 8, 32773 };
     for (0..256) |round| {
+        defer _ = arena.reset(.retain_capacity);
         const spp: u16 = if (round % 2 == 0) 3 else 1;
         const bits: u16 = if (round / 2 % 2 == 0) 8 else 16;
-        const width = 1 + random.uintLessThan(u32, 40);
-        const height = 1 + random.uintLessThan(u32, 40);
+        // Straddle 16-pixel tile edges in both dimensions.
+        const sizes = [_]u32{ 1, 5, 15, 16, 17 };
+        const width = sizes[random.uintLessThan(usize, sizes.len)];
+        const height = sizes[random.uintLessThan(usize, sizes.len)];
         const pixels = try gpa.alloc(u16, width * height * spp);
         defer gpa.free(pixels);
         for (pixels, 0..) |*v, i| v.* = if (random.boolean()) @intCast(i * 7 % 256) else random.int(u16);

@@ -1127,6 +1127,88 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     return final;
 }
 
+test "known answers: libwebp odd edges, straight alpha and RGB under zero alpha" {
+    // libwebp 1.6.0 WebPEncodeLosslessRGBA and WebPEncodeRGBA (quality
+    // 75), stride 20. Only the lossless encoder blacks out pixel zero.
+    const lossless_file = "RIFF\x4a\x00\x00\x00WEBPVP8L" ++
+        "\x3e\x00\x00\x00\x2f\x04\x80\x00\x10\x77\x40\x90\x6d\x33\x9c\x31" ++
+        "\x9d\x7c\x40\x87\x18\x0f\x81\x40\x92\x3f\xd9\x30\x43\x08\x04\x92" ++
+        "\x79\xf2\x67\x99\xa7\x0b\xd0\x46\x70\x71\xcc\x89\x3f\x01\x83\x00" ++
+        "\x90\x08\x54\x30\x19\x64\x10\x5e\x06\x1b\xcc\x1a\xd1\xff\xe8\x23\x47\x4f";
+    const lossy_file = "RIFF\x74\x00\x00\x00WEBPVP8X" ++
+        "\x0a\x00\x00\x00\x10\x00\x00\x00\x04\x00\x00\x02\x00\x00ALPH" ++
+        "\x10\x00\x00\x00\x00\x00\x2a\x54\x7e\xa8\x2a\x54\x7e\xa8\xd2\x54\x7e\xa8\xd2\xfc" ++
+        "VP8 \x3e\x00\x00\x00\xf0\x01\x00\x9d\x01\x2a\x05\x00\x03\x00\x02\x00\x34\x25\x90\x02\x74\x47" ++
+        "\x00\x01\xb4\xee\xc3\x70\x00\xfe\xd0\xfa\xca\x53\xfc\x28\x71\x47" ++
+        "\x0d\x1b\x7d\x48\x64\xc0\x80\xc1\x90\x23\x76\x29\x17\xfd\x7d\x62" ++
+        "\xe7\xad\x4b\x89\xe2\x3f\x4b\xd0\x48\x00\x00\x00";
+    // WebPDecodeRGBA, default fancy chroma upsampling.
+    const rgb = [_][3]u8{
+        .{ 65, 93, 200 },  .{ 61, 73, 169 },  .{ 81, 60, 133 },   .{ 110, 60, 118 },  .{ 138, 65, 110 },
+        .{ 49, 90, 185 },  .{ 61, 86, 171 },  .{ 94, 86, 150 },   .{ 125, 90, 136 },  .{ 150, 91, 127 },
+        .{ 45, 115, 189 }, .{ 72, 125, 189 }, .{ 109, 130, 170 }, .{ 133, 127, 152 }, .{ 152, 123, 135 },
+    };
+    var source: [15][4]u8 = undefined;
+    for (&source, 0..) |*p, i| {
+        const x: u8 = @intCast(i % 5);
+        const y: u8 = @intCast(i / 5);
+        p.* = .{ 30 + 30 * x, 50 + 40 * y, 200 - 20 * x, (x + y) * 42 };
+    }
+    var out: [60]u8 = undefined;
+    for ([_]PixelFormat{ .rgba8, .bgra8, .rgb8 }) |fmt| {
+        for ([_][]const u8{ lossless_file, lossy_file }, 0..) |file, k| {
+            const config = try testDecode(file, fmt, &out);
+            try testing.expectEqual(5, config.width);
+            try testing.expectEqual(3, config.height);
+            for (source, 0..) |p, i| {
+                var want = if (k == 1) rgb[i] ++ .{p[3]} else if (i == 0) [4]u8{ 0, 0, 0, 0 } else p;
+                if (fmt == .bgra8) std.mem.swap(u8, &want[0], &want[2]);
+                const n = fmt.bytesPerPixel();
+                try testing.expectEqualSlices(u8, want[0..n], out[i * n ..][0..n]);
+            }
+        }
+    }
+
+    // Compare only invariant wire fields, not compression decisions: VP8L
+    // signature and packed dimensions/alpha/version, or VP8X, raw ALPH
+    // and the VP8 key-frame start code and dimensions (RFC 9649, 6386).
+    const src = try PixelBuffer.init(std.mem.asBytes(&source), .rgba8, 5, 3);
+    const lossless_encoder = @import("encode.zig");
+    const lossy_encoder = @import("vp8_encode.zig");
+    inline for (.{ lossless_encoder, lossy_encoder }, 0..) |enc, k| {
+        const options: enc.EncodeOptions = if (k == 0) .{} else .{ .alpha_compression = false };
+        const work = try testing.allocator.alloc(u8, enc.workLen(options, 5, 3).?);
+        defer testing.allocator.free(work);
+        var buf: [512]u8 = undefined;
+        var w: Io.Writer = .fixed(&buf);
+        try enc.encode(&w, src, options, work);
+        const file = w.buffered();
+        try testing.expectEqual(file.len - 8, std.mem.readInt(u32, file[4..8], .little));
+        if (k == 0) {
+            try testing.expectEqualSlices(u8, lossless_file[8..16], file[8..16]);
+            try testing.expectEqualSlices(u8, lossless_file[20..25], file[20..25]);
+        } else {
+            try testing.expectEqualSlices(u8, lossy_file[8..58], file[8..58]);
+            try testing.expectEqualSlices(u8, lossy_file[65..72], file[65..72]);
+        }
+        _ = try testDecode(file, .rgba8, &out);
+        if (k == 0) {
+            // Unlike WebPEncodeLosslessRGBA, keep even the hidden RGB.
+            try testing.expectEqualSlices(u8, std.mem.asBytes(&source), &out);
+        } else {
+            var sum: usize = 0;
+            for (source, 0..) |p, i| {
+                try testing.expectEqual(p[3], out[4 * i + 3]);
+                if (i != 0) for (0..3) |c| {
+                    sum += @abs(@as(i16, out[4 * i + c]) - rgb[i][c]);
+                };
+            }
+            // Different quantization and chroma sampling are legal.
+            try testing.expect(sum < 14 * 3 * 16);
+        }
+    }
+}
+
 /// A 3x2 lossless bitstream written by hand: no transforms, no color
 /// cache, and one group of simple codes. Green has two symbols, 200 then
 /// 10; the smaller takes code 0, whatever order they are listed in. Red is

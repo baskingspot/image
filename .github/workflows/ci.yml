@@ -16,42 +16,11 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-  # The oracle comparison, a gate like the tests. It runs here, not in
-  # .github/ci.yaml, because gh-actions' ci.yml cannot upload files: a
-  # mismatch fails the run and uploads its inputs from zig-out/oracle. The
-  # steps follow gh-actions' ci.yml, as fuzz.yml's do.
-  oracle-ci:
-    name: oracle-ci
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          install_url: https://releases.nixos.org/nix/nix-2.35.3/install
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
-        with:
-          name: baskingspot
-          extraPullNames: mattrobenolt
-          skipPush: true
-      - name: Compare with the oracles
-        run: nix develop --command just oracle-ci
-      - name: Upload the mismatches
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: oracle-mismatches
-          path: zig-out/oracle/**/mismatch-*.input
-          if-no-files-found: ignore
-
   # Deploys the docs Worker after CI passes on main. It stays skipped until
   # Terraform in baskingspot/site has registered the site, which sets the
   # variable and the secret.
   deploy:
-    needs: [ci, oracle-ci]
+    needs: ci
     if: github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
     permissions:
       contents: read

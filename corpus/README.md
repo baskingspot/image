@@ -9,7 +9,7 @@ names each source and its license.
 - `fetched/`: the large suites, downloaded by `just corpus` and not
   committed. `sources.tsv` pins each archive's URL and SHA-256 and says which
   part of it to keep and where.
-- `generate` and `gen/<format>.sh`: rebuild `vendor/generated/<format>/`
+- `nix develop .#reference --command corpus/generate` and `gen/<format>.sh`: rebuild `vendor/generated/<format>/`
   from PngSuite with ImageMagick and qoi.h's `qoiconv`, for the cases the
   public suites lack (every Netpbm type, every TGA image type, ICO and CUR
   with BMP and PNG entries, WBMP, small QOI files). The output is committed,

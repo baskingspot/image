@@ -598,28 +598,29 @@ const reference = struct {
 test "the 32-bit path matches the 64-bit arithmetic" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
-    inline for (.{ 8, 12 }) |bits| {
-        inline for (.{ 8, 4, 2, 1 }) |size| {
-            for (0..3000) |i| {
-                var block: [64]i16 = @splat(0);
-                var q: [64]i16 = undefined;
-                for (&q) |*v| v.* = random.intRangeAtMost(i16, 1, 40);
-                const kind = i % 4;
-                for (&block, 0..) |*v, k| {
-                    v.* = switch (kind) {
-                        // Sparse low frequencies, as photographs have.
-                        0 => if (k < 20 and random.boolean()) random.intRangeAtMost(i16, -60, 60) else 0,
-                        // Large sums near the 32-bit path's limit, or
-                        // the 16-bit path's.
-                        1 => random.intRangeAtMost(i16, -12, 12) >> @intCast(i % 3),
-                        // Anything, as corrupt data has.
-                        2 => random.int(i16),
-                        else => if (random.uintLessThan(u8, 8) == 0) random.int(i16) else 0,
-                    };
-                }
-                if (kind == 2) for (&q) |*v| {
-                    v.* = random.int(i16);
-                };
+    // Run the same 3000 blocks at every precision and scale.
+    for (0..3000) |i| {
+        var block: [64]i16 = @splat(0);
+        var q: [64]i16 = undefined;
+        for (&q) |*v| v.* = random.intRangeAtMost(i16, 1, 40);
+        const kind = i % 4;
+        for (&block, 0..) |*v, k| {
+            v.* = switch (kind) {
+                // Sparse low frequencies, as photographs have.
+                0 => if (k < 20 and random.boolean()) random.intRangeAtMost(i16, -60, 60) else 0,
+                // Large sums near the 32-bit path's limit, or
+                // the 16-bit path's.
+                1 => random.intRangeAtMost(i16, -12, 12) >> @intCast(i % 3),
+                // Anything, as corrupt data has.
+                2 => random.int(i16),
+                else => if (random.uintLessThan(u8, 8) == 0) random.int(i16) else 0,
+            };
+        }
+        if (kind == 2) for (&q) |*v| {
+            v.* = random.int(i16);
+        };
+        inline for (.{ 8, 12 }) |bits| {
+            inline for (.{ 8, 4, 2, 1 }) |size| {
                 var got: [64]Sample(bits) = undefined;
                 var want: [64]Sample(bits) = undefined;
                 idct(bits, size, &block, &q, &got, size);

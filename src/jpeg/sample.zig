@@ -360,11 +360,12 @@ test "ycc vector and scalar paths agree" {
             const rs: [16]u8 = @splat(@intCast(r));
             var out: [48]u8 = undefined;
             yccToRgb(&out, &yy, &bs, &rs, 16);
+            var want: [16][3]u8 = undefined;
             for (0..16) |i| {
                 const p = ycc(8, yy[i], @intCast(b), @intCast(r));
-                const want: [3]u8 = .{ @intCast(p[0]), @intCast(p[1]), @intCast(p[2]) };
-                try testing.expectEqualSlices(u8, &want, out[i * 3 ..][0..3]);
+                want[i] = .{ @intCast(p[0]), @intCast(p[1]), @intCast(p[2]) };
             }
+            try testing.expectEqualSlices(u8, std.mem.asBytes(&want), &out);
         }
     }
     // Gray stays gray; pure red's chroma.

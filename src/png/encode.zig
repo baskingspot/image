@@ -709,6 +709,92 @@ fn testWork() []u8 {
     return &S.work;
 }
 
+test "PNG known answers: still and animated 16-bit Paeth scanlines" {
+    var pixels = [_]u16{ 0x78ab, 0x3456, 0x12ff, 0xffff, 0, 0x4567, 0x0102, 0 };
+    const bytes = std.mem.asBytes(&pixels);
+    const frames = [_]AnimationFrame{
+        .{
+            .pixels = try PixelBuffer.init(bytes, .bgra16, 2, 1),
+            .x = 0,
+            .y = 0,
+            .duration = decode.flicks_per_second / 10,
+            .disposal = .none,
+            .blend = .src,
+        },
+        .{
+            .pixels = try PixelBuffer.init(bytes[8..], .bgra16, 1, 1),
+            .x = 1,
+            .y = 0,
+            .duration = decode.flicks_per_second / 5,
+            .disposal = .background,
+            .blend = .src_over,
+        },
+    };
+    // PNG third edition: RGBA, MSB first. Paeth on row zero predicts
+    // the left pixel byte by byte modulo 256, starting over for fdAT.
+    const rows = [_][]const u8{
+        "\x04\x12\xff\x34\x56\x78\xab\xff\xff\xef\x03\x11\x11\x88\x55\x01\x01",
+        "\x04\x01\x02\x45\x67\x00\x00\x00\x00",
+    };
+    for ([_]bool{ false, true }) |animated| {
+        var file: [1024]u8 = undefined;
+        var w: Io.Writer = .fixed(&file);
+        const options: EncodeOptions = .{ .reduce = false, .filter = .paeth };
+        if (animated) {
+            try encodeAnimation(&w, 2, 1, &frames, options, testWork());
+        } else try encode(&w, frames[0].pixels, options, testWork());
+
+        // Check the wire format without the PNG decoder or assumptions
+        // about deflate choices or where the encoder splits data chunks.
+        var r: Io.Reader = .fixed(w.buffered());
+        try testing.expectEqualSlices(u8, "\x89PNG\r\n\x1a\n", try r.take(8));
+        var storage: [2][1024]u8 = undefined;
+        var streams = [_]Io.Writer{ .fixed(&storage[0]), .fixed(&storage[1]) };
+        var seq: u32 = 0;
+        var have_header = false;
+        var have_actl = false;
+        while (true) {
+            const len = try r.takeInt(u32, .big);
+            const chunk = try r.take(4 + len);
+            try testing.expectEqual(std.hash.Crc32.hash(chunk), try r.takeInt(u32, .big));
+            const kind = chunk[0..4];
+            const data = chunk[4..];
+            if (!have_header) {
+                try testing.expectEqualSlices(u8, "IHDR", kind);
+                try testing.expectEqualSlices(u8, "\x00\x00\x00\x02\x00\x00\x00\x01\x10\x06\x00\x00\x00", data);
+                have_header = true;
+            } else if (std.mem.eql(u8, kind, "acTL")) {
+                try testing.expect(animated and !have_actl);
+                try testing.expectEqualSlices(u8, "\x00\x00\x00\x02\x00\x00\x00\x00", data);
+                have_actl = true;
+            } else if (std.mem.eql(u8, kind, "IDAT")) {
+                try testing.expectEqual(animated, have_actl);
+                try testing.expectEqual(@as(u32, @intFromBool(animated)), seq);
+                try streams[0].writeAll(data);
+            } else if (std.mem.eql(u8, kind, "fcTL") or std.mem.eql(u8, kind, "fdAT")) {
+                try testing.expect(animated);
+                try testing.expectEqual(seq, std.mem.readInt(u32, data[0..4], .big));
+                try testing.expectEqualSlices(u8, if (seq < 2) "fcTL" else "fdAT", kind);
+                if (seq >= 2) try streams[1].writeAll(data[4..]);
+                seq += 1;
+            } else if (std.mem.eql(u8, kind, "IEND")) {
+                try testing.expectEqual(0, len);
+                break;
+            }
+        }
+        try testing.expectEqual(0, r.bufferedLen());
+        const count: usize = if (animated) 2 else 1;
+        for (0..count) |i| {
+            var input: Io.Reader = .fixed(streams[i].buffered());
+            var window: [std.compress.flate.max_window_len]u8 = undefined;
+            var z: std.compress.flate.Decompress = .init(&input, .zlib, &window);
+            try testing.expectEqualSlices(u8, rows[i], try z.reader.take(rows[i].len));
+            try testing.expectError(error.EndOfStream, z.reader.takeByte());
+            try testing.expectEqual(0, input.bufferedLen());
+        }
+    }
+}
+
 test "a still image reads back" {
     var file: [4096]u8 = undefined;
     var px: [4 * 6]u8 = undefined;
@@ -782,8 +868,8 @@ test "the bytes do not depend on what the work memory held" {
     const random = prng.random();
     // Tiles repeated with noise, so the match finders have many candidates
     // at many distances.
-    const width = 120;
-    const height = 90;
+    const width = 24;
+    const height = 16;
     const px = try gpa.alloc(u8, 4 * width * height);
     defer gpa.free(px);
     var tile: [4 * 16]u8 = undefined;
@@ -797,17 +883,17 @@ test "the bytes do not depend on what the work memory held" {
     const src = try PixelBuffer.init(px, .rgba8, width, height);
     // Another image, larger and at its own effort, to leave the work
     // memory as a real encode does.
-    const other_px = try gpa.alloc(u8, 3 * 200 * 150);
+    const other_px = try gpa.alloc(u8, 3 * 32 * 20);
     defer gpa.free(other_px);
-    for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 200 * 7 + i / 600 * 3 + random.uintLessThan(u8, 3));
-    const other = try PixelBuffer.init(other_px, .rgb8, 200, 150);
+    for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 32 * 7 + i / (3 * 32) * 3 + random.uintLessThan(u8, 3));
+    const other = try PixelBuffer.init(other_px, .rgb8, 32, 20);
 
-    const len = workLen(.{ .effort = .best }, 200, 150).?;
+    const len = workLen(.{ .effort = .best }, other.width, other.height).?;
     const work = try gpa.alloc(u8, len);
     defer gpa.free(work);
-    const want = try gpa.alloc(u8, 1 << 18);
+    const want = try gpa.alloc(u8, 4096);
     defer gpa.free(want);
-    const got = try gpa.alloc(u8, 1 << 18);
+    const got = try gpa.alloc(u8, want.len);
     defer gpa.free(got);
 
     const top = src.sub(0, 0, width, height / 2);
@@ -820,7 +906,9 @@ test "the bytes do not depend on what the work memory held" {
         .blend = .src,
     };
     for (std.enums.values(Effort)) |effort| {
-        const options: EncodeOptions = .{ .effort = effort };
+        // Keep the short fixture and its top half on the same filtered
+        // RGBA path rather than letting either reduce to a palette.
+        const options: EncodeOptions = .{ .effort = effort, .reduce = false };
         for (0..2) |animated| {
             const frames = [_]AnimationFrame{ .{
                 .pixels = src,
@@ -851,7 +939,10 @@ test "the bytes do not depend on what the work memory held" {
                     // match-finder entries that point back at this
                     // image's own bytes, the stale state most likely to
                     // change a match if a stream did not start clean.
-                    else => try encode(&sink.writer, top, .{ .effort = @fromBackingInt(@intCast(dirt - 3)) }, work),
+                    else => try encode(&sink.writer, top, .{
+                        .effort = @fromBackingInt(@intCast(dirt - 3)),
+                        .reduce = false,
+                    }, work),
                 }
                 // ICO's two passes: the length, then the bytes.
                 sink = .init(&.{});

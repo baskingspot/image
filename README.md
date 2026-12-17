@@ -80,19 +80,26 @@ image builds with Zig 0.17 only, 0.17.1 or later.
 just ci
 ```
 
-Direnv loads the dev shell, which provides the toolchain, the reference libraries, the comparison
-arms, and the site tools. For a local check, `just test` runs the unit tests,
-guide examples, oracle comparison tests, and fuzz seeds in Debug.
+Direnv loads the dev shell with the toolchain and site tools. `just test` runs
+the unit tests, guide examples, and fuzz seeds in Debug. The unit tests check
+known pixels and encoded data against answers from the specifications and
+reference libraries. They use small fixtures in the checkout and need no
+reference libraries or corpus downloads.
+
+`just test-unit` runs the full unit binary in four processes on native Linux
+and macOS. Passing runner flags such as `just test-unit --slowest=10` runs
+it in one process so you get a single report.
 To compile and run only matching unit tests, use a name substring:
-`just test png`, `just test png.Decoder`, or `just test 'several groups'`.
-Run the other suites separately with `zig build test-examples`,
-`zig build test-compare`, or `zig build fuzz-zig` (seeds only).
+`just test png`, `just test png.Decoder`, or `just test 'known answers'`.
+Run the other suites separately with `zig build test-examples` or
+`zig build fuzz-zig` (seeds only).
 
 All local and CI tests run in Debug, including fuzzing and oracle comparisons.
 `just ci` runs the native tests, baseline x86-64 and x86-64-v3 on x86-64 hosts,
-the big-endian tests, the linters, the differential
-comparison against the reference decoders, and the site build. `just fuzz`, `just oracle`, and
-`just bench-compare` run the longer versions. `just corpus` fetches the
+the big-endian tests, the linters, and the site build. Run `just fuzz` for
+longer fuzzing. During codec development, `just oracle 1000 1 png png_encode`
+compares PNG decoding and encoding with reference libraries. `just oracle`
+and `just bench-compare` load the reference tools on demand. `just corpus` fetches the
 conformance suites (see [`corpus/README.md`](corpus/README.md) and
 [`THIRD_PARTY.md`](THIRD_PARTY.md)). `just guide` serves the guide with live
 reload, and `just doc` builds the site into `zig-out/site/image/`.

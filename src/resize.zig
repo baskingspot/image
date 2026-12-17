@@ -1701,6 +1701,65 @@ test "one row against stb_image_resize2" {
     }
 }
 
+test "resize known answers: glyph defaults against both stb versions" {
+    // stb_image_resize 0.97 stbir_resize_uint8 (1 and 4 channels) and
+    // stb_image_resize2 2.18 stbir_resize_uint8_linear (1CHANNEL and
+    // BGRA_PM) gave identical bytes. Both axes shrink; the BGRA rows
+    // reach the 64-byte threshold for the integer vertical pass.
+    for ([_]PixelFormat{ .gray8, .bgra8_premul }) |format| {
+        const width: u32 = if (format == .gray8) 5 else 16;
+        var pixels: [16 * 5 * 4]u8 = undefined;
+        const src = pixels[0 .. width * 5 * format.bytesPerPixel()];
+        for (src, 0..) |*v, i| {
+            const b: u8 = @truncate(i * 73 + i / 7 * 31 + 17);
+            v.* = if (format == .gray8) b else if (i % 4 == 3) b | 128 else b & 127;
+        }
+        const want: []const u8 = if (format == .gray8) &.{ 88, 138, 142, 94, 146, 147 } else &.{
+            65, 73, 65, 187, 62, 68, 58, 193, 69, 69, 52, 191,
+            73, 61, 65, 195, 69, 55, 66, 193, 63, 55, 60, 202,
+        };
+        var dst: [24]u8 = undefined;
+        try testResize(dst[0..want.len], format, 3, 2, src, format, width, 5, .{});
+        // stb computes positions in f32, so allow one rounding step.
+        for (want, dst[0..want.len]) |w, g| try testing.expect(@abs(@as(i32, g) - w) <= 1);
+    }
+}
+
+test "resize known answers: mixed scaling and alpha against stb_image_resize2" {
+    // 2.18 extended API, Catmull-Rom both ways, clamp, non-PM alpha
+    // speed over quality. RA UINT8_SRGB on the high bytes, then RA and
+    // RA_PM UINT16. Alpha >= 1/2 bounds rounding error on division.
+    var src: [24]u16 = undefined;
+    var high: [24]u8 = undefined;
+    for (&src, &high, 0..) |*v, *b, i| {
+        v.* = @intCast((i * 9149 + 1781) % 32768 + (i % 2) * 32768);
+        b.* = @intCast(v.* >> 8);
+    }
+    const srgb: Options = .{ .filter = .catmull_rom, .colorspace = .srgb };
+    var dst: [16]u8 = undefined;
+    try testResize(&dst, .gray_alpha8, 4, 2, &high, .gray_alpha8, 3, 4, srgb);
+    const want8 = [_]u8{ 59, 154, 68, 198, 72, 204, 73, 170, 41, 186, 85, 197, 87, 203, 56, 201 };
+    for (want8, dst) |w, g| try testing.expect(@abs(@as(i32, g) - w) <= 1);
+
+    const want16 = [2][16]u16{
+        .{
+            11025, 39647, 15311, 50677, 16584, 52280, 15232, 43658,
+            8928,  47697, 19563, 50588, 20849, 52192, 12999, 51708,
+        },
+        .{
+            12440, 39647, 15331, 50677, 16935, 52280, 16452, 43658,
+            8990,  47697, 20019, 50588, 21623, 52192, 13001, 51708,
+        },
+    };
+    for ([_]PixelFormat{ .gray_alpha16, .gray_alpha16_premul }, want16) |format, want| {
+        var got: [16]u16 = undefined;
+        const options: Options = .{ .filter = .catmull_rom };
+        try testResize(std.mem.asBytes(&got), format, 4, 2, std.mem.asBytes(&src), format, 3, 4, options);
+        const tolerance: u32 = if (format == .gray_alpha16) 16 else 8;
+        for (want, got) |w, g| try testing.expect(@abs(@as(i32, g) - w) <= tolerance);
+    }
+}
+
 test "flat images stay flat, and the same size is a copy" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();

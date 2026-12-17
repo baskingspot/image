@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const test_work = @import("test_work.zig");
 const Io = std.Io;
 
 const decode = @import("../decode.zig");
@@ -1597,8 +1598,8 @@ test "patches blend into the extra channels at their own stride" {
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const c = try d.decodeConfig();
-    const work = try testing.allocator.alloc(u8, c.work_len);
-    defer testing.allocator.free(work);
+    const work = try test_work.alloc(c.work_len);
+    defer test_work.free(work);
     _ = try d.decodeFrame(try .init(&out, .rgba16, 61, 41), work);
     for (0..41) |y| {
         const want: u16 = if (y < 20) 65535 else 96 * 257;
@@ -1692,8 +1693,8 @@ fn expectStreamsSame(file: []const u8, comptime w: u32, comptime h: u32, smaller
         var d: Decoder = .init(&r, .{});
         d.stream = i == 0;
         const c = try d.decodeConfig();
-        const work = try testing.allocator.alloc(u8, c.work_len);
-        defer testing.allocator.free(work);
+        const work = try test_work.alloc(c.work_len);
+        defer test_work.free(work);
         _ = try d.decodeFrame(try .init(&out[i], .rgba16, w, h), work);
         peak[i] = d.store.arena.peak;
     }
@@ -1802,8 +1803,8 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
         d = .init(&r, .{ .blob_sink = if (with_sink) .{ .context = &sink, .write = Sink.write } else null });
         const before = try d.decodeConfig();
         try testing.expectEqual(null, before.metadata.icc);
-        const work = try testing.allocator.alloc(u8, before.work_len);
-        defer testing.allocator.free(work);
+        const work = try test_work.alloc(before.work_len);
+        defer test_work.free(work);
         _ = (try d.decodeFrame(dst, work)).?;
         const got = (try d.decodeConfig()).metadata.icc orelse return error.MissingIcc;
         try testing.expectEqual(decode.Blob.Kind.icc, got.kind);
@@ -1822,8 +1823,8 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
     for ([2][]const u8{ xyb, lossless }, [2]bool{ true, false }) |file, float| {
         r = .fixed(file);
         d = .init(&r, .{});
-        const work = try testing.allocator.alloc(u8, (try d.decodeConfig()).work_len);
-        defer testing.allocator.free(work);
+        const work = try test_work.alloc((try d.decodeConfig()).work_len);
+        defer test_work.free(work);
         var s: Skim = .empty;
         try d.skim(work, &s);
         try testing.expectEqual(Skim{
@@ -1930,8 +1931,8 @@ test "an image survives a broken box after its codestream" {
     // whole, and the call after it reports the box.
     var r: Io.Reader = .fixed(file ++ "\x00\x00\x03\xe8zzzz");
     var d: Decoder = .init(&r, .{});
-    const work = try testing.allocator.alloc(u8, (try d.decodeConfig()).work_len);
-    defer testing.allocator.free(work);
+    const work = try test_work.alloc((try d.decodeConfig()).work_len);
+    defer test_work.free(work);
     _ = (try d.decodeFrame(dst, work)).?;
     try testing.expectEqualSlices(u8, &@as([12]u8, std.simd.repeat(12, [_]u8{ 0x20, 0x40, 0x60 })), &px);
     try testing.expectError(error.Truncated, d.decodeFrame(dst, work));
