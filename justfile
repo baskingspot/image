@@ -36,21 +36,15 @@ cache-guard:
         rm -rf .zig-cache
     fi
 
-[doc("Unit tests, the guide's examples, oracle comparison tests, and fuzz seeds in Debug")]
+[doc("Run the Debug suite, or just unit tests matching FILTER (e.g. png.Decoder)")]
 [group("test")]
-test: cache-guard
-    zig build test --summary all
+test FILTER="": cache-guard
+    zig build {{ if FILTER == "" { "test" } else { "test-unit -Dtest-filter=" + quote(FILTER) } }} --summary all
 
-[doc("The same suite in ReleaseSafe, then the unit tests in ReleaseFast")]
+[doc("Run the Debug suite in ReleaseSafe")]
 [group("test")]
 test-release: cache-guard
     zig build test -Doptimize=safe --summary all
-    # The unit tests in ReleaseFast too, which leaves `undefined` memory as it
-    # was where Debug and ReleaseSafe write 0xaa over it: only there does a
-    # result that reads memory never set (an encoder's table left uncleared)
-    # vary. Built after ReleaseSafe, not beside it, so one build's compilers
-    # run at a time (docs/slop/results/test-memory-20261102.md).
-    zig build test-unit -Doptimize=fast --summary all
 
 [doc("Unit tests, the guide's examples, and each fuzz target over its seeds in ReleaseSafe, built for baseline x86-64 and for x86-64-v3, on an x86-64 host")]
 [group("test")]

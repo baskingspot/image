@@ -28,8 +28,15 @@ pub fn build(b: *std.Build) void {
         .mode = .simple,
     };
 
-    const mod_tests = b.addTest(.{ .root_module = mod, .test_runner = runner });
+    const filter = b.option([]const u8, "test-filter", "Unit test name substring");
+    const mod_tests = b.addTest(.{
+        .root_module = mod,
+        .test_runner = runner,
+        .filters = if (filter) |name| &.{name} else &.{},
+    });
     const run_mod_tests = b.addRunArtifact(mod_tests);
+    // Zig keeps unnamed discovery tests even when no named test matches.
+    if (filter) |name| run_mod_tests.addArg(b.fmt("--filter={s}", .{name}));
     const test_step = b.step("test", "Run the unit tests and each fuzz target once over its seeds");
     test_step.dependOn(&run_mod_tests.step);
     b.step("test-unit", "Run the unit tests alone").dependOn(&run_mod_tests.step);
@@ -47,7 +54,9 @@ pub fn build(b: *std.Build) void {
         }),
         .test_runner = runner,
     });
-    test_step.dependOn(&b.addRunArtifact(examples).step);
+    const run_examples = b.addRunArtifact(examples);
+    test_step.dependOn(&run_examples.step);
+    b.step("test-examples", "Run the guide examples alone").dependOn(&run_examples.step);
 
     // The fuzz targets import `image`, and `compress` to build inputs (zlib
     // streams for PNG, say).
@@ -113,7 +122,9 @@ pub fn build(b: *std.Build) void {
         .root_module = compare.root_module,
         .test_runner = runner,
     });
-    test_step.dependOn(&b.addRunArtifact(compare_tests).step);
+    const run_compare_tests = b.addRunArtifact(compare_tests);
+    test_step.dependOn(&run_compare_tests.step);
+    b.step("test-compare", "Run the oracle comparison tests alone").dependOn(&run_compare_tests.step);
 
     // The benchmark's Zig arm, bench-image: bench/zig's operations under
     // the C arms' harness (bench/c/arm.c). Built with -Dbench-optimize,

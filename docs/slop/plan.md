@@ -153,10 +153,10 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
   inputs. `harness.checkDecoder` checks `decodeFrameConfig` against every
   `decodeFrame` where a decoder has one, and checks a decoder that can move
   back with a seeker too. `just test` runs the Debug suite. `just test-release`
-  runs the same suite in ReleaseSafe and the unit tests in ReleaseFast,
-  where `undefined` memory is not filled with 0xaa. CI and `just ci` run
-  both (results/test-loop-20261217.md). `just
-bench-compare` reports peak RSS per operation and per size class.
+  runs the same suite in ReleaseSafe. CI and `just ci` run both. ReleaseFast
+  is manual (`zig build test-unit -Doptimize=fast`): it leaves `undefined`
+  memory untouched (results/test-loop-20261217.md). `just bench-compare`
+  reports peak RSS per operation and per size class.
 
 ## Benchmarks
 

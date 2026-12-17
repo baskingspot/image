@@ -83,8 +83,14 @@ just ci
 Direnv loads the dev shell, which provides the toolchain, the reference libraries, the comparison
 arms, and the site tools. For a local check, `just test` runs the unit tests,
 guide examples, oracle comparison tests, and fuzz seeds in Debug.
-`just test-release` runs them in ReleaseSafe and the unit tests in ReleaseFast.
-`just ci` runs both, the CPU and big-endian tests, the linters, the differential
+To compile and run only matching unit tests, use a name substring:
+`just test png`, `just test png.Decoder`, or `just test 'several groups'`.
+Run the other suites separately with `zig build test-examples`,
+`zig build test-compare`, or `zig build fuzz-zig` (seeds only).
+
+`just test-release` runs the full suite in ReleaseSafe. ReleaseFast is
+manual: `zig build test-unit -Doptimize=fast`.
+`just ci` runs Debug and ReleaseSafe, the CPU and big-endian tests, the linters, the differential
 comparison against the reference decoders, and the site build. `just fuzz`, `just oracle`, and
 `just bench-compare` run the longer versions. `just corpus` fetches the
 conformance suites (see [`corpus/README.md`](corpus/README.md) and
