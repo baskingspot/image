@@ -21,6 +21,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `PixelBuffer.row` and `PixelBuffer.sub` accept empty regions with nonzero stride without requiring storage for padding.
 - `image.detect` and `Decoder.initDetect` recognize PBM, PGM, and PPM comments immediately after the magic number and WBMP dimensions with leading zero groups that fit in the 18-byte prefix.
 - `image.jxl.Decoder.decodeConfig` reports the image's stored orientation in `metadata.orientation` instead of always returning `.top_left`.
 

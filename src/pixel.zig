@@ -189,6 +189,7 @@ pub const PixelBuffer = struct {
     /// buffer that passed `check`.
     pub fn row(pb: PixelBuffer, y: u32) []u8 {
         assert(y < pb.height);
+        if (pb.width == 0) return pb.pixels[0..0];
         const start = pb.stride * y;
         return pb.pixels[start..][0 .. pb.width * pb.format.bytesPerPixel()];
     }
@@ -198,9 +199,12 @@ pub const PixelBuffer = struct {
     pub fn sub(pb: PixelBuffer, x: u32, y: u32, width: u32, height: u32) PixelBuffer {
         assert(@as(u64, x) + width <= pb.width);
         assert(@as(u64, y) + height <= pb.height);
-        const start = pb.stride * y + @as(usize, x) * pb.format.bytesPerPixel();
+        const pixels = if (width == 0 or height == 0)
+            pb.pixels[0..0]
+        else
+            pb.pixels[pb.stride * y + @as(usize, x) * pb.format.bytesPerPixel() ..];
         return .{
-            .pixels = if (width == 0 or height == 0) pb.pixels[0..0] else pb.pixels[start..],
+            .pixels = pixels,
             .format = pb.format,
             .width = width,
             .height = height,
@@ -255,4 +259,18 @@ test "pixel buffer bounds" {
     try testing.expectEqual(@intFromPtr(&mem) + 2 * 16 + 4, @intFromPtr(s.row(0).ptr));
     try testing.expectEqual(8, s.row(0).len);
     try testing.expectEqual(null, PixelBuffer.len(.rgba_f32, std.math.maxInt(u32), std.math.maxInt(u32)));
+}
+
+test "empty rows and subregions need no stride padding" {
+    var mem: [4]u8 = undefined;
+    const pb = try PixelBuffer.init(&mem, .gray8, 2, 2);
+    const edge = pb.sub(2, 0, 0, 2);
+    try edge.check();
+    try testing.expectEqual(0, edge.row(1).len);
+
+    const empty = try PixelBuffer.initStride(&.{}, .gray8, 0, 3, std.math.maxInt(usize));
+    try testing.expectEqual(0, empty.row(2).len);
+    try testing.expectEqual(0, empty.sub(0, 2, 0, 1).pixels.len);
+    const single = try PixelBuffer.initStride(&mem, .gray8, 4, 1, std.math.maxInt(usize));
+    try testing.expectEqual(0, single.sub(1, 1, 3, 0).pixels.len);
 }
