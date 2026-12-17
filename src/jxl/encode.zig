@@ -180,8 +180,9 @@ const Layout = struct {
             .h = h,
             .xg = xg,
             .yg = yg,
-            .num_groups = xg * yg,
-            .num_lf_groups = xlg * ylg,
+            // A saturated count always exceeds the TOC limit in Sizes.init.
+            .num_groups = xg *| yg,
+            .num_lf_groups = xlg *| ylg,
         };
     }
 
@@ -267,7 +268,7 @@ const Sizes = struct {
             .code = ent.buildMemory(leaves, clusters) + ent.buildMemory(6, 6),
             .write = ent.writeMemory(leaves),
             .wp = mod.Wp.memory(@max(gw, pal)),
-            .store = @as(usize, @intCast(@min(all_samples + pal * max_channels, store_tokens))) * 4,
+            .store = storeBytes(p, w, h),
             // The streams' lengths and transforms, and the sections' sizes.
             .streams = (lay.num_groups + 1) * 4 + 2 * lay.num_groups + @as(usize, @intCast(lay.tocEntries())) * 4,
         };
@@ -333,8 +334,12 @@ fn samplesMemory(p: Params, w: u32, h: u32) usize {
 /// store, which reuses theirs, so that they would set the peak.
 fn packRows(p: Params, w: u32, h: u32) bool {
     if (sampleCap(p, w, h) <= single_pass_samples) return false;
-    const store = @min(@as(u64, w) * h * max_channels + p.palette_max * max_channels, store_tokens) * 4;
-    return sampleRoom(p, w, h) * mod.Samples.rowBytes(&learnOptions(p, 0), false) > store;
+    return sampleRoom(p, w, h) * mod.Samples.rowBytes(&learnOptions(p, 0), false) > storeBytes(p, w, h);
+}
+
+fn storeBytes(p: Params, w: u32, h: u32) usize {
+    const tokens: usize = @intCast(@min((@as(u64, w) * h + p.palette_max) * max_channels, store_tokens));
+    return tokens * 4;
 }
 
 /// The samples an image can give, at most: its channels hold at most four
@@ -1431,4 +1436,19 @@ test "several groups" {
         }
     }
     for ([_]Effort{ .fast, .default }) |e| try roundTrip(.rgba8, w, h, px3, e);
+}
+
+test "workLen counts token bytes across the 8 MiB boundary" {
+    for ([_]Effort{ .default, .best }) |effort| {
+        for ([_]u32{ 510, 511, 1024 }) |height| {
+            try testing.expect(workLen(.{ .effort = effort }, 1024, height) != null);
+        }
+    }
+    try testing.expectEqual(8 << 20, storeBytes(params(.default), 1024, 511));
+    try testing.expectEqual(16 << 20, storeBytes(params(.default), 1024, 1024));
+}
+
+test "workLen rejects too many groups" {
+    try testing.expect(workLen(.{}, 256, 256) != null);
+    try testing.expectEqual(null, workLen(.{}, 1 << 24, 1 << 24));
 }

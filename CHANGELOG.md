@@ -21,6 +21,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.jxl.workLen` and `image.jxl.encode` no longer overflow when planning lossless images of 523,264 pixels or more at `.default` or `.best` effort. `workLen` returns null for excessive group counts.
 - `image.resize` applies `.srgb` consistently across channel orders, float conversions and alpha modes. Call `resize.workLen` again for the extra conversion row these cases can need.
 - `image.resize` preserves straight float colors at subnormal alpha and `resize.Resizer` yields empty rows for zero-width destinations.
 - `image.ico.Decoder` reports `Frame.is_opaque` for an opaque PNG selected by `entry` or stored alone in an ICO or CUR file.
