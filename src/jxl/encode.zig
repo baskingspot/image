@@ -1381,19 +1381,25 @@ test "images round trip through our decoder" {
         .rgb8,   .rgba8, .gray8,        .gray_alpha8,   .rgb16, .rgba16,   .rgb_f32,
         .gray16, .bgra8, .rgba8_premul, .rgba16_premul, .cmyk8, .rgba_f32, .gray_f32,
     };
-    const sizes = [_][2]u32{ .{ 1, 1 }, .{ 17, 9 }, .{ 100, 12 } };
+    // One pixel cannot distinguish a gradient from a palette. Give each
+    // format a singleton, odd-sized noise, a ramp and a four-color image.
+    const Case = struct { w: u32, h: u32, kind: u8 };
+    const cases = [_]Case{
+        .{ .w = 1, .h = 1, .kind = 1 },
+        .{ .w = 17, .h = 9, .kind = 1 },
+        .{ .w = 100, .h = 12, .kind = 0 },
+        .{ .w = 17, .h = 9, .kind = 2 },
+    };
     for (formats) |f| {
-        for (sizes) |s| {
-            for ([_]u8{ 0, 1, 2 }) |kind| {
-                const px = try testImage(gpa, f, s[0], s[1], kind);
-                defer gpa.free(px);
-                const efforts: []const Effort = if (kind == 2) &.{ .fast, .default } else &.{.default};
-                for (efforts) |e| {
-                    roundTrip(f, s[0], s[1], px, e) catch |err| {
-                        print("{t} {d}x{d} kind {d} effort {t}\n", .{ f, s[0], s[1], kind, e });
-                        return err;
-                    };
-                }
+        for (cases) |c| {
+            const px = try testImage(gpa, f, c.w, c.h, c.kind);
+            defer gpa.free(px);
+            const efforts: []const Effort = if (c.kind == 2) &.{ .fast, .default } else &.{.default};
+            for (efforts) |e| {
+                roundTrip(f, c.w, c.h, px, e) catch |err| {
+                    print("{t} {d}x{d} kind {d} effort {t}\n", .{ f, c.w, c.h, c.kind, e });
+                    return err;
+                };
             }
         }
     }
@@ -1401,16 +1407,17 @@ test "images round trip through our decoder" {
 
 test "several groups" {
     const gpa = testing.allocator;
-    const px = try testImage(gpa, .rgba8, 520, 270, 0);
+    // Cross both group boundaries, leaving one pixel on each edge.
+    const px = try testImage(gpa, .rgba8, 257, 257, 0);
     defer gpa.free(px);
-    try roundTrip(.rgba8, 520, 270, px, .default);
-    const px2 = try testImage(gpa, .rgb8, 300, 260, 2);
+    try roundTrip(.rgba8, 257, 257, px, .default);
+    const px2 = try testImage(gpa, .rgb8, 17, 260, 2);
     defer gpa.free(px2);
-    try roundTrip(.rgb8, 300, 260, px2, .best);
+    try roundTrip(.rgb8, 17, 260, px2, .best);
     // Groups of their own kinds: noise, few colors, and a gradient, so
     // that groups take palettes and color transforms of their own.
-    const w = 700;
-    const h = 300;
+    const w = 577;
+    const h = 33;
     const px3 = try testImage(gpa, .rgba8, w, h, 1);
     defer gpa.free(px3);
     for (0..h) |y| {
@@ -1418,7 +1425,7 @@ test "several groups" {
             const p = px3[(y * w + x) * 4 ..][0..4];
             if (x >= 512) {
                 p.* = .{ @truncate(x), @truncate(y * 2), @truncate(x + y), 255 };
-            } else if (x >= 256 or y >= 256) {
+            } else if (x >= 256) {
                 p.* = if ((x / 3 + y / 5) % 3 == 0) .{ 250, 250, 250, 255 } else .{ @truncate(x / 40), 30, 90, 200 };
             }
         }

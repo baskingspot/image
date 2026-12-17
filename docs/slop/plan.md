@@ -152,8 +152,10 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
   CI runs oracle-ci as its own job and uploads a failing run's mismatch
   inputs. `harness.checkDecoder` checks `decodeFrameConfig` against every
   `decodeFrame` where a decoder has one, and checks a decoder that can move
-  back with a seeker too. `just test` also runs the unit tests in
-  ReleaseFast, where `undefined` memory is not filled with 0xaa. `just
+  back with a seeker too. `just test` runs the Debug suite. `just test-release`
+  runs the same suite in ReleaseSafe and the unit tests in ReleaseFast,
+  where `undefined` memory is not filled with 0xaa. CI and `just ci` run
+  both (results/test-loop-20261217.md). `just
 bench-compare` reports peak RSS per operation and per size class.
 
 ## Benchmarks

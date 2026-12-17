@@ -36,10 +36,14 @@ cache-guard:
         rm -rf .zig-cache
     fi
 
-[doc("Unit tests, the guide's examples, and each fuzz target over its seeds, in Debug and ReleaseSafe; the unit tests in ReleaseFast")]
+[doc("Unit tests, the guide's examples, oracle comparison tests, and fuzz seeds in Debug")]
 [group("test")]
 test: cache-guard
     zig build test --summary all
+
+[doc("The same suite in ReleaseSafe, then the unit tests in ReleaseFast")]
+[group("test")]
+test-release: cache-guard
     zig build test -Doptimize=safe --summary all
     # The unit tests in ReleaseFast too, which leaves `undefined` memory as it
     # was where Debug and ReleaseSafe write 0xaa over it: only there does a
@@ -437,4 +441,4 @@ doc-deploy: doc
 
 [doc("Everything CI runs: the tests, the tests built for older x86-64 CPUs, the big-endian tests, lint, the oracle comparison, and the docs build")]
 [group("ci")]
-ci: test test-cpu test-be lint oracle-ci doc
+ci: test test-release test-cpu test-be lint oracle-ci doc

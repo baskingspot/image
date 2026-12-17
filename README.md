@@ -81,10 +81,11 @@ just ci
 ```
 
 Direnv loads the dev shell, which provides the toolchain, the reference libraries, the comparison
-arms, and the site tools. `just ci` runs what CI runs: the tests and the
-guide's examples in Debug and ReleaseSafe and on a big-endian target, each
-fuzz target over its seeds, the linters, the differential comparison against
-the reference decoders, and the site build. `just fuzz`, `just oracle`, and
+arms, and the site tools. For a local check, `just test` runs the unit tests,
+guide examples, oracle comparison tests, and fuzz seeds in Debug.
+`just test-release` runs them in ReleaseSafe and the unit tests in ReleaseFast.
+`just ci` runs both, the CPU and big-endian tests, the linters, the differential
+comparison against the reference decoders, and the site build. `just fuzz`, `just oracle`, and
 `just bench-compare` run the longer versions. `just corpus` fetches the
 conformance suites (see [`corpus/README.md`](corpus/README.md) and
 [`THIRD_PARTY.md`](THIRD_PARTY.md)). `just guide` serves the guide with live

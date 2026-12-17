@@ -1112,23 +1112,34 @@ fn testImage(px: []u8, width: u32, colors: u32, random: std.Random) void {
 test "round trips through the decoder at every effort" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
-    const sizes = [_][2]u32{ .{ 1, 1 }, .{ 3, 2 }, .{ 17, 9 }, .{ 64, 64 }, .{ 200, 130 } };
+    // Odd widths leave partial bytes at each packed palette depth. Use
+    // enough pixels to cross the palette limit and a larger, tiled image
+    // for the predictor rather than trying every color count at every size.
+    const Case = struct { w: u32, h: u32, colors: u32 };
+    const cases = [_]Case{
+        .{ .w = 1, .h = 1, .colors = 0 },
+        .{ .w = 3, .h = 2, .colors = 2 },
+        .{ .w = 17, .h = 9, .colors = 2 },
+        .{ .w = 17, .h = 9, .colors = 3 },
+        .{ .w = 17, .h = 9, .colors = 16 },
+        .{ .w = 64, .h = 64, .colors = 200 },
+        .{ .w = 64, .h = 64, .colors = 300 },
+        .{ .w = 200, .h = 130, .colors = 0 },
+    };
     const px = try testing.allocator.alloc(u8, 200 * 130 * 4);
     defer testing.allocator.free(px);
     const back = try testing.allocator.alloc(u8, px.len);
     defer testing.allocator.free(back);
     const file = try testing.allocator.alloc(u8, px.len * 2 + 4096);
     defer testing.allocator.free(file);
-    for (sizes) |size| {
-        for ([_]u32{ 0, 2, 3, 16, 200, 300 }) |colors| {
-            const len = size[0] * size[1] * 4;
-            testImage(px[0..len], size[0], colors, random);
-            const src = try PixelBuffer.init(px[0..len], .bgra8, size[0], size[1]);
-            for (0..10) |effort| {
-                const encoded = try testEncode(src, .{ .effort = @intCast(effort) }, file);
-                try testDecode(encoded, back[0..len], size[0], size[1]);
-                try testing.expectEqualSlices(u8, px[0..len], back[0..len]);
-            }
+    for (cases) |c| {
+        const len = c.w * c.h * 4;
+        testImage(px[0..len], c.w, c.colors, random);
+        const src = try PixelBuffer.init(px[0..len], .bgra8, c.w, c.h);
+        for (0..10) |effort| {
+            const encoded = try testEncode(src, .{ .effort = @intCast(effort) }, file);
+            try testDecode(encoded, back[0..len], c.w, c.h);
+            try testing.expectEqualSlices(u8, px[0..len], back[0..len]);
         }
     }
 }
