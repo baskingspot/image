@@ -531,26 +531,17 @@ fn sampleKind(v: u16) Error!SampleKind {
     };
 }
 
-/// Which stored values `loadValues` reads.
-pub const Values = struct {
-    /// BitsPerSample, SampleFormat, ExtraSamples: what the layout and the
-    /// native format depend on.
-    layout: bool,
-    /// The color map, YCbCr fields, and the metadata.
-    rest: bool,
-};
-
 /// Reads the values stored outside the IFD, in the order they are in the
-/// file. `colormap`, when the page has one and `which.rest` is set,
-/// receives it. Metadata blobs go to `sink`, and blobs and density that are
+/// file. The scan needs the layout and color map but not YCbCr coefficients.
+/// Only the first page supplies metadata. Blobs and density that are
 /// behind the reader without a seeker are skipped rather than failing.
 pub fn loadValues(
     in: *Input,
     p: *Page,
-    which: Values,
+    mode: enum { scan, decode_page },
     colormap: *[3][256]u16,
     sink: ?decode.BlobSink,
-    metadata: *decode.Metadata,
+    metadata: ?*decode.Metadata,
 ) Error!void {
     const Item = struct { field: *Field, kind: ValueKind };
     var items: [11]Item = undefined;
@@ -569,11 +560,12 @@ pub fn loadValues(
         .{ .field = &p.xmp, .kind = .xmp },
     };
     for (all) |item| {
-        const layout = switch (item.kind) {
-            .bits, .compression, .format, .extra => true,
-            else => false,
+        const want = switch (item.kind) {
+            .bits, .compression, .format, .extra, .colormap => true,
+            .ref_bw, .coefs => mode == .decode_page,
+            .xres, .yres, .icc, .xmp => metadata != null,
         };
-        if (layout and !which.layout or !layout and !which.rest) continue;
+        if (!want) continue;
         if (!item.field.present()) continue;
         if (item.kind == .colormap and p.photometric != 3) continue;
         items[n] = item;
@@ -615,7 +607,7 @@ fn loadValue(
     field: *Field,
     colormap: *[3][256]u16,
     sink: ?decode.BlobSink,
-    metadata: *decode.Metadata,
+    metadata: ?*decode.Metadata,
 ) Error!void {
     const f = field.*;
     // Inline values are read through a reader of their own.
@@ -712,7 +704,8 @@ fn loadValue(
             }
         },
         .xres, .yres => {
-            const v = try rational(src, f) orelse return;
+            const scale: u64 = if (p.res_unit == 3) 100 else 1;
+            const v = try rational(src, f, scale) orelse return;
             const d = metadataDensity(p);
             d[if (kind == .xres) 0 else 1] = v;
         },
@@ -731,17 +724,18 @@ fn loadValue(
                 .len = len,
                 .encoding = .raw,
             };
-            if (blob_kind == .icc) metadata.icc = blob else metadata.xmp = blob;
-            const s = sink orelse return;
-            var at: u64 = 0;
-            while (at < len) {
-                const got = in.r.peekGreedy(1) catch |e| return mapRead(e);
-                const take: usize = @intCast(@min(got.len, len - at));
-                s.put(blob, at, got[0..take]);
-                in.r.toss(take);
-                in.pos += take;
-                at += take;
-            }
+            if (sink) |s| {
+                var at: u64 = 0;
+                while (at < len) {
+                    const got = in.r.peekGreedy(1) catch |e| return mapRead(e);
+                    const take: usize = @intCast(@min(got.len, len - at));
+                    s.put(blob, at, got[0..take]);
+                    in.r.toss(take);
+                    in.pos += take;
+                    at += take;
+                }
+            } else try checkEnd(in, f);
+            if (blob_kind == .icc) metadata.?.icc = blob else metadata.?.xmp = blob;
         },
     }
 }
@@ -782,14 +776,14 @@ fn readInt(in: *Input, f: Field) Error!u64 {
     return std.math.cast(u64, v) orelse error.BadHeader;
 }
 
-/// A RATIONAL value rounded to an integer, or null for a zero denominator
-/// or another type.
-fn rational(in: *Input, f: Field) Error!?u32 {
+/// A RATIONAL value scaled by `scale` and rounded to an integer, or null for
+/// a zero denominator, overflow, or another type.
+fn rational(in: *Input, f: Field, scale: u64) Error!?u32 {
     if (f.type != 5) return null;
     const num = try in.int(u32);
     const den = try in.int(u32);
     if (den == 0) return null;
-    return std.math.cast(u32, (@as(u64, num) + den / 2) / den);
+    return std.math.cast(u32, (@as(u64, num) * scale + den / 2) / den);
 }
 
 /// The next value of a field that should be RATIONAL; integer and float
@@ -814,11 +808,7 @@ pub fn density(p: *const Page) ?decode.Density {
     return switch (p.res_unit) {
         1 => .{ .x = d[0], .y = d[1], .unit = .none },
         2 => .{ .x = d[0], .y = d[1], .unit = .per_inch },
-        3 => .{
-            .x = std.math.cast(u32, @as(u64, d[0]) * 100) orelse return null,
-            .y = std.math.cast(u32, @as(u64, d[1]) * 100) orelse return null,
-            .unit = .per_meter,
-        },
+        3 => .{ .x = d[0], .y = d[1], .unit = .per_meter },
         else => null,
     };
 }

@@ -24,6 +24,9 @@ All notable changes to image are recorded here. The format follows
 - `image.gif.encodeAnimation` clamps even the longest `AnimationFrame.duration` to 65535 centiseconds without overflowing.
 - `image.png.Decoder` leaves canvas pixels unchanged under fully transparent APNG `.src_over` pixels, including premultiplied, float, and CMYK destinations.
 - `image.png.encodeAnimation` returns `error.BadMetadata` before writing an APNG with `loop_count` above 2³¹ − 1.
+- `image.tiff.Decoder` accounts for 8-bit palettes on later pages when sizing the canvas with a seeker and skips unused later-page metadata that could cause `error.DataBehind` without one.
+- `image.tiff.Decoder` honors `max_frames = 0` on the first page and counts looping page chains correctly at the frame limit.
+- `image.tiff.Decoder` rounds metric density to pixels per meter instead of pixels per centimeter and omits truncated ICC and XMP blobs from `Metadata`.
 - `PixelBuffer.row` and `PixelBuffer.sub` accept empty regions with nonzero stride without requiring storage for padding.
 - `image.detect` and `Decoder.initDetect` recognize PBM, PGM, and PPM comments immediately after the magic number and WBMP dimensions with leading zero groups that fit in the 18-byte prefix.
 - `image.jxl.Decoder.decodeConfig` reports the image's stored orientation in `metadata.orientation` instead of always returning `.top_left`.

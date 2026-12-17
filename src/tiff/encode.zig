@@ -864,6 +864,19 @@ test "pages of different sizes and formats, read forward" {
     }
 }
 
+test "a later palette page expands the canvas without widening its samples" {
+    var prng: std.Random.DefaultPrng = .init(42);
+    const rgba = try randomImage(prng.random(), .rgba8, 12, 8, 100);
+    defer testing.allocator.free(rgba.pixels);
+    const palette = try randomImage(prng.random(), .rgb8, 32, 24, 4);
+    defer testing.allocator.free(palette.pixels);
+    const pages = [_]PixelBuffer{ rgba, palette };
+    const file = try encodeAlloc(&pages, .{ .compression = .lzw });
+    defer testing.allocator.free(file);
+    const config = try expectPages(file, &pages, &.{ .rgba8, .rgb8 });
+    try testing.expectEqual(.{ 32, 24, PixelFormat.rgba8 }, .{ config.width, config.height, config.native });
+}
+
 test "density, strips, and the work memory" {
     const gpa = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
@@ -872,6 +885,8 @@ test "density, strips, and the work memory" {
     for ([_]decode.Density{
         .{ .x = 300, .y = 150, .unit = .per_inch },
         .{ .x = 5000, .y = 2500, .unit = .per_meter },
+        .{ .x = 11811, .y = 2835, .unit = .per_meter },
+        .{ .x = 49, .y = 37, .unit = .per_meter },
         .{ .x = 2, .y = 1, .unit = .none },
     }) |density| {
         const file = try encodeAlloc(&.{src}, .{ .density = density, .rows_per_strip = 7 });

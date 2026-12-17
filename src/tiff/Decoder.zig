@@ -195,7 +195,7 @@ fn readHead(d: *Decoder) Error!void {
     if (h.first < d.in.pos) return error.BadHeader;
     try d.in.goTo(h.first);
     var metadata: decode.Metadata = .empty;
-    try d.loadPage(&metadata, d.options.blob_sink);
+    try d.loadPage(&metadata);
     const p = &d.page;
     metadata.orientation = decode.Orientation.fromExif(p.orientation) orelse .top_left;
     metadata.density = ifd.density(p);
@@ -224,59 +224,13 @@ fn readHead(d: *Decoder) Error!void {
 
 /// Reads the IFD at the reader's position and its values into `page`,
 /// and plans its decoding.
-fn loadPage(d: *Decoder, metadata: *decode.Metadata, sink: ?decode.BlobSink) Error!void {
-    d.page = .{
-        .offset = 0,
-        .endian = .little,
-        .width = 0,
-        .height = 0,
-        .bits = 1,
-        .spp = 1,
-        .sample = .uint,
-        .compression = 1,
-        .photometric = null,
-        .fill_order = 1,
-        .planar = 1,
-        .predictor = 1,
-        .rows_per_strip = std.math.maxInt(u32),
-        .tile_width = null,
-        .tile_height = null,
-        .strip_tile = .{ 0, 0 },
-        .ink_set = 1,
-        .extra = 0,
-        .extra_count = 0,
-        .subsampling = .{ 2, 2 },
-        .subsampling_set = false,
-        .t4 = 0,
-        .t6 = 0,
-        .orientation = 1,
-        .res_unit = 2,
-        .density = null,
-        .ref_bw = .{ 0, 255, 128, 255, 128, 255 },
-        .coefs = .{ 0.299, 0.587, 0.114 },
-        .offsets = .empty,
-        .counts = .empty,
-        .bits_field = .empty,
-        .compression_field = .empty,
-        .format_field = .empty,
-        .extra_field = .empty,
-        .colormap = .empty,
-        .xres = .empty,
-        .yres = .empty,
-        .ref_bw_field = .empty,
-        .coefs_field = .empty,
-        .jpeg_tables = .empty,
-        .icc = .empty,
-        .xmp = .empty,
-        .has_width = false,
-        .has_height = false,
-        .next = 0,
-    };
+fn loadPage(d: *Decoder, metadata: ?*decode.Metadata) Error!void {
+    d.page = .empty;
     const p = &d.page;
     try ifd.readIfd(&d.in, p);
     if (!p.has_width or !p.has_height) return error.BadHeader;
     try d.options.limits.checkSize(p.width, p.height);
-    try ifd.loadValues(&d.in, p, .{ .layout = true, .rest = true }, &d.colormap, sink, metadata);
+    try ifd.loadValues(&d.in, p, .decode_page, &d.colormap, d.options.blob_sink, metadata);
     d.layout = try plan(p, &d.colormap);
     try d.options.limits.checkWork(d.layout.work_len);
 }
@@ -318,57 +272,11 @@ fn scan(d: *Decoder, canvas: *[2]u32, work: *usize, native: *PixelFormat) Error!
             lam = 0;
         }
         steps += 1;
-        // Distinct pages are at most `steps`, and a loop is found within
-        // twice the pages before it repeats, so past that the chain has
-        // more pages than the limit.
-        if (steps > 2 * @as(u64, limits.max_frames) + 2) return null;
-        var p: ifd.Page = .{
-            .offset = 0,
-            .endian = .little,
-            .width = 0,
-            .height = 0,
-            .bits = 1,
-            .spp = 1,
-            .sample = .uint,
-            .compression = 1,
-            .photometric = null,
-            .fill_order = 1,
-            .planar = 1,
-            .predictor = 1,
-            .rows_per_strip = std.math.maxInt(u32),
-            .tile_width = null,
-            .tile_height = null,
-            .strip_tile = .{ 0, 0 },
-            .ink_set = 1,
-            .extra = 0,
-            .extra_count = 0,
-            .subsampling = .{ 2, 2 },
-            .subsampling_set = false,
-            .t4 = 0,
-            .t6 = 0,
-            .orientation = 1,
-            .res_unit = 2,
-            .density = null,
-            .ref_bw = .{ 0, 255, 128, 255, 128, 255 },
-            .coefs = .{ 0.299, 0.587, 0.114 },
-            .offsets = .empty,
-            .counts = .empty,
-            .bits_field = .empty,
-            .compression_field = .empty,
-            .format_field = .empty,
-            .extra_field = .empty,
-            .colormap = .empty,
-            .xres = .empty,
-            .yres = .empty,
-            .ref_bw_field = .empty,
-            .coefs_field = .empty,
-            .jpeg_tables = .empty,
-            .icc = .empty,
-            .xmp = .empty,
-            .has_width = false,
-            .has_height = false,
-            .next = 0,
-        };
+        // For M distinct pages the first power of two >= M is below 2M.
+        // By that checkpoint the tortoise is in the loop, and the hare
+        // needs at most M more steps to meet it.
+        if (steps > 3 * @as(u64, limits.max_frames)) return null;
+        var p: ifd.Page = .empty;
         d.in.goTo(hare) catch |e| {
             try passRead(e);
             break;
@@ -385,15 +293,11 @@ fn scan(d: *Decoder, canvas: *[2]u32, work: *usize, native: *PixelFormat) Error!
         if (!p.has_width or !p.has_height) continue;
         // The limits hold for every page, as for the first.
         try limits.checkSize(p.width, p.height);
-        var unused: decode.Metadata = .empty;
-        ifd.loadValues(&d.in, &p, .{
-            .layout = true,
-            .rest = false,
-        }, &colormap, null, &unused) catch |e| {
+        ifd.loadValues(&d.in, &p, .scan, &colormap, null, null) catch |e| {
             try passRead(e);
             continue;
         };
-        const l = planLayout(&p) catch continue;
+        const l = plan(&p, &colormap) catch continue;
         try limits.checkWork(l.work_len);
         // A page no native format holds with the others fails when
         // decoded.
@@ -424,11 +328,10 @@ fn nextOf(d: *Decoder, offset: u64) Error!u64 {
 /// Reads the next page's IFD unless it is read already, and checks that it
 /// fits the config.
 fn loadNext(d: *Decoder) Error!void {
-    if (d.loaded) return;
     try d.options.limits.checkFrames(@as(u64, d.index) + 1);
+    if (d.loaded) return;
     try d.in.goTo(d.next_ifd);
-    var unused: decode.Metadata = .empty;
-    try d.loadPage(&unused, null);
+    try d.loadPage(null);
     d.loaded = true;
     const p = &d.page;
     const c = &d.config;
@@ -520,23 +423,8 @@ const Layout = struct {
 
 const stage_len = 4096;
 
+/// Checks a page's fields and lays out its decoding.
 fn plan(p: *ifd.Page, colormap: *const [3][256]u16) Error!Layout {
-    var l = try planLayout(p);
-    if (p.model() == .palette) {
-        const entries = @as(usize, 1) << @intCast(p.bits);
-        var narrow = true;
-        for (colormap) |channel| {
-            for (channel[0..entries]) |v| narrow = narrow and v >> 8 == v & 0xff;
-        }
-        l.palette_8bit = narrow;
-        l.native = samples.nativeFormat(p, narrow);
-    }
-    return l;
-}
-
-/// Checks a page's fields and lays out its decoding: everything but the
-/// color map, which `plan` adds.
-fn planLayout(p: *ifd.Page) Error!Layout {
     if (p.width == 0 or p.height == 0) return error.BadHeader;
     // Values outside the specification's, which libtiff refuses.
     if (p.orientation == 0 or p.orientation > 8) return error.BadHeader;
@@ -609,8 +497,14 @@ fn planLayout(p: *ifd.Page) Error!Layout {
     l.tables_len = 0;
     l.jpeg_direct = false;
     l.jpeg_fixup = false;
-    l.native = samples.nativeFormat(p, false);
-    l.palette_8bit = false;
+    l.palette_8bit = model == .palette;
+    if (model == .palette) {
+        const entries = @as(usize, 1) << @intCast(p.bits);
+        for (colormap) |channel| {
+            for (channel[0..entries]) |v| l.palette_8bit = l.palette_8bit and v >> 8 == v & 0xff;
+        }
+    }
+    l.native = samples.nativeFormat(p, l.palette_8bit);
     l.planes = if (planar) p.spp else 1;
     // JPEG streams carry their own subsampling, undone by `image.jpeg`.
     l.unit = if (p.subsampled() and p.compression != 7) p.subsampling else .{ 1, 1 };
@@ -1859,6 +1753,18 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     d = Decoder.init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 2 } });
     try testing.expectEqual(2, (try d.decodeConfig()).frame_count);
 
+    // A period just above a power of two can take more than two laps.
+    const nine: [9]TestPage = @splat(pages[0]);
+    const cycle = try testFile(gpa, .little, false, &nine, true);
+    defer gpa.free(cycle);
+    r = .fixed(cycle);
+    d = Decoder.init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 9 } });
+    try testing.expectEqual(9, (try d.decodeConfig()).frame_count);
+
+    r = .fixed(file);
+    d = Decoder.init(&r, .{ .limits = .{ .max_frames = 0 } });
+    try testing.expectError(error.TooManyFrames, d.decodeFrameConfig());
+
     // Past max_frames the count is null, and the page past it fails when
     // reached.
     const three = [_]TestPage{ pages[0], pages[1], pages[0] };
@@ -1978,4 +1884,96 @@ test "JPEG YCbCr sampling past libjpeg's 1 to 4 is an error" {
     var r: Io.Reader = .fixed(file);
     var d = Decoder.init(&r, .{});
     try testing.expectError(error.BadHeader, d.decodeConfig());
+}
+
+test "forward-only multipage ignores unused metadata after page 1's strips" {
+    // Two 2×1 8-bit gray pages:
+    // - Page 0: IFD at 8, XRes/YRes (300/1) right after IFD, then 2 pixel bytes.
+    // - Page 1: IFD immediately after page 0, strip right after IFD, then
+    //   XRes/YRes (72/1) and ICCProfile AFTER the strip. Forward-only decoding
+    //   must not seek past page 1's strip to read discarded page-1 metadata.
+    const ifd0_len = 2 + 11 * 12 + 4;
+    const xres0_at = 8 + ifd0_len;
+    const yres0_at = xres0_at + 8;
+    const strip0_at = yres0_at + 8;
+    const ifd1_at = strip0_at + 2;
+    const ifd1_len = 2 + 12 * 12 + 4;
+    const strip1_at = ifd1_at + ifd1_len;
+    const xres1_at = strip1_at + 2;
+    const yres1_at = xres1_at + 8;
+    const icc1_at = yres1_at + 8;
+    const file = comptime "II*\x00\x08\x00\x00\x00" ++
+        "\x0b\x00" ++
+        testEntry(256, 3, 1, 2) ++ testEntry(257, 3, 1, 1) ++ testEntry(258, 3, 1, 8) ++
+        testEntry(259, 3, 1, 1) ++ testEntry(262, 3, 1, 1) ++ testEntry(273, 4, 1, strip0_at) ++
+        testEntry(277, 3, 1, 1) ++ testEntry(279, 4, 1, 2) ++
+        testEntry(282, 5, 1, xres0_at) ++ testEntry(283, 5, 1, yres0_at) ++ testEntry(296, 3, 1, 2) ++
+        testU32(ifd1_at) ++
+        testU32(300) ++ testU32(1) ++ testU32(300) ++ testU32(1) ++
+        "\x11\x22" ++
+        "\x0c\x00" ++
+        testEntry(256, 3, 1, 2) ++ testEntry(257, 3, 1, 1) ++ testEntry(258, 3, 1, 8) ++
+        testEntry(259, 3, 1, 1) ++ testEntry(262, 3, 1, 1) ++ testEntry(273, 4, 1, strip1_at) ++
+        testEntry(277, 3, 1, 1) ++ testEntry(279, 4, 1, 2) ++
+        testEntry(282, 5, 1, xres1_at) ++ testEntry(283, 5, 1, yres1_at) ++ testEntry(296, 3, 1, 2) ++
+        testEntry(34675, 7, 8, icc1_at) ++
+        "\x00\x00\x00\x00" ++
+        "\x33\x44" ++
+        testU32(72) ++ testU32(1) ++ testU32(72) ++ testU32(1) ++
+        "ICC1DATA";
+    var r: Io.Reader = .fixed(file);
+    var d = Decoder.init(&r, .{});
+    const config = try d.decodeConfig();
+    try testing.expectEqual(decode.Density{ .x = 300, .y = 300, .unit = .per_inch }, config.metadata.density.?);
+    try testing.expectEqual(null, config.metadata.icc);
+    var work: [64]u8 = undefined;
+    var px: [2]u8 = undefined;
+    const dst = try PixelBuffer.init(&px, .gray8, 2, 1);
+    _ = (try d.decodeFrame(dst, work[0..config.work_len])).?;
+    try testing.expectEqualSlices(u8, &.{ 0x11, 0x22 }, &px);
+    _ = (try d.decodeFrame(dst, work[0..config.work_len])).?;
+    try testing.expectEqualSlices(u8, &.{ 0x33, 0x44 }, &px);
+    try testing.expectEqual(null, try d.decodeFrame(dst, work[0..config.work_len]));
+}
+
+fn testU32(v: u32) [4]u8 {
+    var b: [4]u8 = undefined;
+    std.mem.writeInt(u32, &b, v, .little);
+    return b;
+}
+
+test "truncated ICC and XMP blobs leave metadata unset with or without a sink" {
+    const ifd_len = 2 + 10 * 12 + 4;
+    const strip_at = 8 + ifd_len;
+    const icc_at = strip_at + 1;
+    // File ends after only 4 bytes of a declared 32-byte ICC blob and 0 bytes
+    // of a declared 16-byte XMP blob.
+    const file = comptime "II*\x00\x08\x00\x00\x00" ++ "\x0a\x00" ++
+        testEntry(256, 3, 1, 1) ++ testEntry(257, 3, 1, 1) ++ testEntry(258, 3, 1, 8) ++
+        testEntry(259, 3, 1, 1) ++ testEntry(262, 3, 1, 1) ++ testEntry(273, 4, 1, strip_at) ++
+        testEntry(277, 3, 1, 1) ++ testEntry(279, 4, 1, 1) ++
+        testEntry(700, 1, 16, icc_at + 32) ++ testEntry(34675, 7, 32, icc_at) ++
+        "\x00\x00\x00\x00" ++ "\x7f" ++ "PART";
+    var calls: usize = 0;
+    const sink: decode.BlobSink = .{
+        .context = &calls,
+        .write = struct {
+            fn f(ctx: *anyopaque, _: decode.Blob, _: u64, _: []const u8) void {
+                const c: *usize = @ptrCast(@alignCast(ctx));
+                c.* += 1;
+            }
+        }.f,
+    };
+    for ([_]?decode.BlobSink{ sink, null }) |receiver| {
+        var r: Io.Reader = .fixed(file);
+        var d = Decoder.init(&r, .{ .seeker = .fixed(&r), .blob_sink = receiver });
+        const config = try d.decodeConfig();
+        try testing.expectEqual(null, config.metadata.icc);
+        try testing.expectEqual(null, config.metadata.xmp);
+        var work: [64]u8 = undefined;
+        var px: [1]u8 = undefined;
+        _ = (try d.decodeFrame(try PixelBuffer.init(&px, .gray8, 1, 1), work[0..config.work_len])).?;
+        try testing.expectEqual(@as(u8, 0x7f), px[0]);
+    }
+    try testing.expectEqual(1, calls);
 }
