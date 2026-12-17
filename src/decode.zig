@@ -214,6 +214,22 @@ pub const Frame = struct {
     };
 };
 
+/// A still image replaces its whole output region once. The generic
+/// decoder announces this same frame before the format draws it.
+pub fn stillFrame(width: u32, height: u32, is_opaque: bool) Frame {
+    return .{
+        .index = 0,
+        .x = 0,
+        .y = 0,
+        .width = width,
+        .height = height,
+        .is_opaque = is_opaque,
+        .duration = 0,
+        .disposal = .none,
+        .blend = .src,
+    };
+}
+
 /// Metadata a decoder reports and never applies.
 pub const Metadata = struct {
     /// From EXIF (see `exif.orientation`) or the format's own field.

@@ -81,17 +81,7 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (dst.width != d.width or dst.height != d.height) return error.SizeMismatch;
     d.pixels(dst) catch |e| return d.fail(e);
     d.state = .done;
-    return .{
-        .width = d.width,
-        .height = d.height,
-        .is_opaque = true,
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    return decode.stillFrame(d.width, d.height, true);
 }
 
 fn fail(d: *Decoder, e: Error) Error {

@@ -225,22 +225,9 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
         d.pending = null;
         return d.framePixels(p, dst, work) catch |e| return d.fail(e);
     }
-    // The frame is opaque as the config says, even when an ALPH chunk
-    // turns out to sit beside a lossless image whose header says otherwise.
-    const is_opaque = !d.alpha_hint;
     d.image(dst, work) catch |e| return d.fail(e);
     d.state = .done;
-    return .{
-        .width = d.width,
-        .height = d.height,
-        .is_opaque = is_opaque,
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    return decode.stillFrame(d.width, d.height, !d.alpha_hint);
 }
 
 /// Sets in `config` the metadata the chunks after the image or the frames
@@ -263,17 +250,7 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
     if (d.err) |e| return e;
     if (d.state == .done) return null;
     _ = try d.decodeConfig();
-    if (d.anim == null) return .{
-        .width = d.width,
-        .height = d.height,
-        .is_opaque = !d.alpha_hint,
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    if (d.anim == null) return decode.stillFrame(d.width, d.height, !d.alpha_hint);
     if (d.pending == null) d.pending = d.nextHead() catch |e| return d.fail(e);
     return if (d.pending) |p| p.frame else null;
 }

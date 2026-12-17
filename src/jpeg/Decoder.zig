@@ -497,17 +497,7 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (work.len < d.geo.work_len) return error.WorkTooSmall;
     d.frame(dst, work) catch |e| return d.fail(e);
     d.state = .done;
-    return .{
-        .width = dst.width,
-        .height = dst.height,
-        .is_opaque = true,
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    return decode.stillFrame(dst.width, dst.height, true);
 }
 
 /// A frame as a container states it before its JPEG stream, as TIFF's

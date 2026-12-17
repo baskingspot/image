@@ -105,17 +105,7 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     if (dst.width != h.width or dst.height != h.height) return error.SizeMismatch;
     d.pixels(dst) catch |e| return d.fail(e);
     d.state = .done;
-    return .{
-        .width = h.width,
-        .height = h.height,
-        .is_opaque = !h.hasAlpha(),
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    return decode.stillFrame(h.width, h.height, !h.hasAlpha());
 }
 
 /// The length of the JPEG or PNG stream after `error.EmbeddedJpeg` or

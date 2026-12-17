@@ -135,17 +135,7 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
             const count = config.frame_count orelse return error.Unsupported;
             if (count > 1) return error.Unsupported;
             if (d.frames >= count) return null;
-            return .{
-                .width = config.width,
-                .height = config.height,
-                .is_opaque = config.is_opaque,
-                .index = 0,
-                .x = 0,
-                .y = 0,
-                .duration = 0,
-                .disposal = .none,
-                .blend = .src,
-            };
+            return decode.stillFrame(config.width, config.height, config.is_opaque);
         },
     }
 }
@@ -165,7 +155,7 @@ pub fn finalConfig(d: *Decoder) ?decode.Config {
 
 /// `impl`'s config, with its `applyTrailer` applied if it has one.
 fn withTrailer(impl: anytype) ?decode.Config {
-    // The decode ended without an error, so this repeats the first answer.
+    // JPEG XL also reports metadata it learned while reading frames.
     var config = impl.decodeConfig() catch return null;
     if (@hasDecl(@TypeOf(impl.*), "applyTrailer")) impl.applyTrailer(&config);
     return config;

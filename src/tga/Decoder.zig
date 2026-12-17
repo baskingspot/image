@@ -207,17 +207,7 @@ pub fn decodeFrame(d: *Decoder, dst: PixelBuffer, work: []u8) Error!?decode.Fram
     d.skipToPixels(palette) catch |e| return d.fail(e);
     d.pixels(dst, palette) catch |e| return d.fail(e);
     d.state = .frame;
-    return .{
-        .width = h.width,
-        .height = h.height,
-        .is_opaque = h.isOpaque(),
-        .index = 0,
-        .x = 0,
-        .y = 0,
-        .duration = 0,
-        .disposal = .none,
-        .blend = .src,
-    };
+    return decode.stillFrame(h.width, h.height, h.isOpaque());
 }
 
 /// The footer and extension area, once the `decodeFrame` call that returns
