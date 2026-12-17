@@ -83,7 +83,11 @@ so it runs RGBA's kernels: `floats_per_pixel` is 1, 2, or 4.
    16 pixels), and straight 8-bit alpha. If the destination's channel
    layout matches the source's, this writes the destination format
    directly; otherwise it writes the source layout with the destination's
-   premultiplication, and `convert.Converter` takes it from there.
+   premultiplication, and `convert.Converter` takes it from there. With
+   sRGB filtering of integer color, a change of alpha association or a
+   float destination goes through the source format instead. This keeps
+   the transfer curve independent of the output layout and applies alpha
+   conversion to encoded color. Float sources always filter as stored.
 
 Weights: computed in `f64` (`Axis.weights`, the cubics' coefficients over
 6 folded at comptime so no division is left per tap), normalized, stored as

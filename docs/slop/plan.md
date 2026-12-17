@@ -41,7 +41,7 @@ Shared by every format:
   can ask for that and skip conversion. Conversion and swizzle are SIMD.
 - **Resizing** (`image.resize`, added to scope by the owner on 2026-11-05;
   it was under Not in phase 1): separable filters from nearest neighbor to
-  Lanczos-3, four edge modes, stored values or sRGB in linear light, any
+  Lanczos-3, four edge modes, stored values or integer sRGB sources in linear light, any
   pixel format in and out, whole buffers or a row at a time, caller-owned
   work memory; and `resize.orient`, the eight EXIF orientations applied
   into a buffer. Its first user is rockorager/monstar, which resizes glyph

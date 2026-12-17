@@ -21,6 +21,8 @@
 //!
 //! - work memory or a buffer one byte short is refused;
 //! - a strided destination gets the same rows;
+//! - sRGB filtering ignores float sources' transfer curve and converts to
+//!   float or changes alpha association only after re-encoding integer color;
 //! - `Resizer`, pushed and taken in a random rhythm, refuses a push while a
 //!   row is ready and writes the same rows as `resize`;
 //! - `point` copies the source pixel under each destination pixel's center;
@@ -221,6 +223,7 @@ fn checkOrient(src: PixelBuffer, o: image.Orientation) !void {
 pub const Finding = error{
     ShortWorkAccepted,
     ShortBufferAccepted,
+    ColorspaceDiffers,
     StrideDiffers,
     StreamDiffers,
     PushWhileReady,
@@ -252,6 +255,23 @@ pub fn check(input: []const u8, choice: u64) !void {
     const len = PixelBuffer.len(df, dw, dh).?;
     const dst = PixelBuffer.init(dst_buf[0][0..len], df, dw, dh) catch unreachable;
     try resize.resize(dst, src, work, opt);
+
+    const changes_alpha = sf.isPremultiplied() != df.isPremultiplied();
+    if (opt.colorspace == .srgb and !sf.isCmyk() and
+        (sf.sample() == .f32 or df.sample() == .f32 or changes_alpha))
+    {
+        const want = try PixelBuffer.init(dst_buf[1][0..len], df, dw, dh);
+        if (sf.sample() == .f32) {
+            var stored = opt;
+            stored.colorspace = .linear;
+            try resize.resize(want, src, work, stored);
+        } else {
+            const filtered = try PixelBuffer.init(&dst_buf[2], sf, dw, dh);
+            try resize.resize(filtered, src, work, opt);
+            try image.convert.convertBuffer(want, filtered);
+        }
+        if (!std.mem.eql(u8, dst.pixels, want.pixels)) return error.ColorspaceDiffers;
+    }
 
     if (need > 0) {
         if (resize.resize(dst, src, work[0 .. need - 1], opt)) |_| return error.ShortWorkAccepted else |_| {}

@@ -14,9 +14,9 @@
 //! premultiplied before filtering and unpremultiplied after, so that a
 //! transparent pixel's color does not bleed into its neighbors;
 //! premultiplied sources, and formats without alpha, are filtered as they
-//! are stored. The result is rounded to the destination's samples (clamped
-//! for integer samples), and converted with `image.convert` when the
-//! destination's channel layout differs from the source's.
+//! are stored. With `.srgb`, integer color is encoded again before a
+//! change of alpha association or conversion to float. `image.convert`
+//! handles those conversions and changes of channel layout.
 //!
 //! Destination pixel `j`'s center lies at source position
 //! `(j + 0.5) * src / dst - 0.5`, and on an axis that shrinks the filter is
@@ -87,9 +87,10 @@ pub const Colorspace = enum {
     /// The stored values, as stb_image_resize's `stbir_resize_uint8`,
     /// libvips, and Pillow filter them.
     linear,
-    /// Linear light: 8- and 16-bit color and gray samples are decoded from
-    /// the sRGB curve (IEC 61966-2-1) before filtering and encoded after.
-    /// Alpha, float samples, and CMYK inks are filtered as stored.
+    /// Linear light: 8- and 16-bit color and gray sources are decoded from
+    /// the sRGB curve (IEC 61966-2-1) before filtering and encoded after,
+    /// without converting transfer functions between formats. Alpha, float
+    /// sources, and CMYK inks are filtered as stored.
     srgb,
 };
 
@@ -184,14 +185,11 @@ pub const Resizer = struct {
     /// Premultiply the source, and unpremultiply the result.
     premultiply: bool,
     unpremultiply: bool,
-    /// Decode the source's samples from sRGB, and encode the result's.
-    decode_srgb: bool,
-    encode_srgb: bool,
-    /// The format rows are rounded to before the converter, when that is
-    /// not the destination's: the source's layout in the destination's
-    /// samples and alpha if their layouts match, and otherwise the
-    /// source's format with the destination's alpha. For `point`, the
-    /// source's format.
+    /// Decode the source's samples from sRGB before filtering and encode them
+    /// after.
+    srgb: bool,
+    /// Rows are rounded to this format, then converted if it differs
+    /// from the destination. `point` always uses the source format.
     pack_format: PixelFormat,
     converter: ?convert.Converter,
     point: bool,
@@ -281,7 +279,7 @@ pub const Resizer = struct {
     ) Error!Resizer {
         const empty = dst_width == 0 or dst_height == 0;
         if (!empty and (src_width == 0 or src_height == 0)) return error.EmptySource;
-        const l: Layout = if (empty) .{} else Layout.init(
+        const l: Layout = if (empty) .{ .pack_format = dst_format } else Layout.init(
             dst_format,
             dst_width,
             dst_height,
@@ -291,7 +289,6 @@ pub const Resizer = struct {
             options,
         ) orelse return error.ImageTooLarge;
         if (work.len < l.total) return error.WorkTooSmall;
-        const linear = options.colorspace == .linear or src_format.isCmyk();
         var r: Resizer = .{
             .dst_format = dst_format,
             .src_format = src_format,
@@ -305,8 +302,7 @@ pub const Resizer = struct {
             .alpha = src_format.channels().a,
             .premultiply = src_format.hasAlpha() and !src_format.isPremultiplied(),
             .unpremultiply = l.pack_format.hasAlpha() and !l.pack_format.isPremultiplied(),
-            .decode_srgb = !linear and src_format.sample() != .f32,
-            .encode_srgb = !linear and l.pack_format.sample() != .f32,
+            .srgb = l.srgb,
             .pack_format = l.pack_format,
             .converter = if (l.pack_format == dst_format) null else .init(dst_format, l.pack_format),
             .point = l.point,
@@ -362,6 +358,10 @@ pub const Resizer = struct {
     /// reads may be overwritten, or if every source row is in.
     pub fn push(r: *Resizer, row: []const u8) PushError!void {
         if (r.pushed >= r.src_height) return error.TooManyRows;
+        if (r.dst_width == 0) {
+            r.pushed += 1;
+            return;
+        }
         if (r.next < r.dst_height and r.need[r.next] <= r.pushed) return error.RowReady;
         const y = r.pushed;
         r.pushed += 1;
@@ -396,8 +396,15 @@ pub const Resizer = struct {
     /// Writes the next destination row, `dst_width` pixels in
     /// `dst_format`, to `row` and returns true if the source rows it reads
     /// are in; returns false if they are not, or once every row is out.
+    /// A zero-width destination yields its empty rows after the last push.
     pub fn take(r: *Resizer, row: []u8) bool {
-        if (r.next >= r.dst_height or r.need[r.next] > r.pushed) return false;
+        if (r.next >= r.dst_height) return false;
+        if (r.dst_width == 0) {
+            if (r.pushed < r.src_height) return false;
+            r.next += 1;
+            return true;
+        }
+        if (r.need[r.next] > r.pushed) return false;
         const y = r.next;
         r.next += 1;
         const dst = row[0 .. r.dst_width * r.dst_format.bytesPerPixel()];
@@ -696,13 +703,13 @@ pub const Resizer = struct {
         const ch: usize = r.channels;
         const fp: usize = r.floats_per_pixel;
         const sample = r.src_format.sample();
-        if (sample == .u8 and !r.decode_srgb and ch == fp) {
+        if (sample == .u8 and !r.srgb and ch == fp) {
             unpack8(src, out);
-        } else if (sample == .u8 and !r.decode_srgb and ch == 3) {
+        } else if (sample == .u8 and !r.srgb and ch == 3) {
             unpack8x3(src, out);
         } else switch (sample) {
             inline else => |t| switch (r.channels) {
-                inline 1...4 => |c| switch (r.decode_srgb) {
+                inline 1...4 => |c| switch (r.srgb) {
                     inline else => |srgb| unpackSamples(t, c, srgb, r.alpha, src, out),
                 },
                 else => unreachable,
@@ -731,7 +738,7 @@ pub const Resizer = struct {
         const f = r.pack_format;
         const ch: usize = r.channels;
         const fp: usize = r.floats_per_pixel;
-        if (f.sample() == .u8 and !r.encode_srgb) {
+        if (f.sample() == .u8 and !r.srgb) {
             if (!r.unpremultiply) return if (ch == fp) pack8(in, out) else pack8x3(in, out);
             switch (r.alpha.?) {
                 inline else => |a| switch (r.floats_per_pixel) {
@@ -758,16 +765,18 @@ pub const Resizer = struct {
                     .f32 => px[a] > 0,
                 };
                 const scale: f32 = if (visible) 1 / px[a] else 0;
+                // A subnormal alpha can have an infinite reciprocal even
+                // when dividing the premultiplied color by it is exact.
                 for (px[0..ch], 0..) |*s, c| {
-                    if (c != a) s.* *= scale;
+                    if (c != a) s.* = if (std.math.isInf(scale)) s.* / px[a] else s.* * scale;
                 }
             }
             for (px[0..ch], o..) |s, i| {
                 const color = r.alpha == null or i - o != r.alpha.?;
                 switch (f.sample()) {
-                    .u8 => out[i] = if (r.encode_srgb and color) srgbEncode8(s) else @intCast(quantize(s, 255)),
+                    .u8 => out[i] = if (r.srgb and color) srgbEncode8(s) else @intCast(quantize(s, 255)),
                     .u16 => {
-                        const e = if (r.encode_srgb and color) srgbEncode(f32, std.math.clamp(s, 0, 1)) else s;
+                        const e = if (r.srgb and color) srgbEncode(f32, @min(@max(s, 0), 1)) else s;
                         std.mem.writeInt(u16, out[2 * i ..][0..2], @intCast(quantize(e, 65535)), native);
                     },
                     .f32 => std.mem.writeInt(u32, out[4 * i ..][0..4], @bitCast(s), native),
@@ -1324,9 +1333,13 @@ fn srgbEncode8(v: f32) u8 {
 
 /// The format a filtered row is rounded to before any conversion (see
 /// `Resizer.pack_format`).
-fn packFormat(dst: PixelFormat, src: PixelFormat) PixelFormat {
+fn packFormat(dst: PixelFormat, src: PixelFormat, srgb: bool) PixelFormat {
     const same = dst.isCmyk() == src.isCmyk() and dst.channelCount() == src.channelCount() and
         std.meta.eql(dst.channels(), src.channels());
+    if (srgb) {
+        if (same and dst.sample() != .f32 and dst.isPremultiplied() == src.isPremultiplied()) return dst;
+        return src;
+    }
     if (same) return dst;
     if (src.hasAlpha() and dst.hasAlpha() and src.isPremultiplied() != dst.isPremultiplied()) {
         return switch (src) {
@@ -1359,6 +1372,7 @@ fn floatsPerPixel(f: PixelFormat) usize {
 /// Where each part of the work memory lies, and how long the whole is.
 const Layout = struct {
     point: bool = false,
+    srgb: bool = false,
     v_first: bool = false,
     fixed: bool = false,
     v_pairs: usize = 0,
@@ -1407,19 +1421,20 @@ const Layout = struct {
         const v: Axis = .init(src_height, dst_height, options.filter);
         const fp = floatsPerPixel(src_format);
         const shrinks = !point and dst_height < src_height;
+        const srgb = options.colorspace == .srgb and !src_format.isCmyk() and src_format.sample() != .f32;
         // 8-bit samples filtered as stored (results/resize-fast-20261105.md).
         const fixed = shrinks and @as(usize, src_width) * src_format.bytesPerPixel() >= min_fixed_row and
             src_format.sample() == .u8 and v.taps <= max_fixed_taps and
-            (options.colorspace == .linear or src_format.isCmyk()) and
-            !(src_format.hasAlpha() and !src_format.isPremultiplied());
+            !srgb and !(src_format.hasAlpha() and !src_format.isPremultiplied());
         var l: Layout = .{
             .point = point,
+            .srgb = srgb,
             // For floats, only for one float a pixel: with more, the
             // horizontal filter's vectors are full anyway, and source rows
             // in the ring cost memory and cache (results/resize-20261105.md).
             .v_first = shrinks and (fixed or fp == 1),
             .fixed = fixed,
-            .pack_format = if (point) src_format else packFormat(dst_format, src_format),
+            .pack_format = if (point) src_format else packFormat(dst_format, src_format, srgb),
         };
         if (!point) {
             // Windows move right with the destination pixel, so the first
@@ -1558,6 +1573,7 @@ pub fn orient(dst: PixelBuffer, src: PixelBuffer, orientation: Orientation) Orie
     const w = if (swap) src.height else src.width;
     const h = if (swap) src.width else src.height;
     if (dst.width != w or dst.height != h) return error.SizeMismatch;
+    if (src.width == 0 or src.height == 0) return;
     switch (src.format.bytesPerPixel()) {
         inline 1, 2, 3, 4, 6, 8, 12, 16 => |bpp| orientPixels(bpp, dst, src, orientation),
         else => unreachable,
@@ -1852,4 +1868,51 @@ test "orient moves whole pixels, strided, and checks its buffers" {
         .height = 10,
         .stride = 27,
     }, .right_top));
+}
+
+test "empty destinations need no row storage" {
+    const empty = try PixelBuffer.initStride(&.{}, .gray8, 0, 3, 64);
+    const turned = try PixelBuffer.init(&.{}, .gray8, 3, 0);
+    try orient(turned, empty, .right_top);
+    try testing.expectError(error.SizeMismatch, orient(turned, empty, .top_left));
+    for ([_]PixelBuffer{ empty, turned }) |dst| {
+        var r = try Resizer.init(dst.format, dst.width, dst.height, .gray8, 1, 2, .{}, &.{});
+        try r.push(&.{1});
+        try testing.expect(!r.take(&.{}));
+        try r.push(&.{2});
+        for (0..dst.height) |_| try testing.expect(r.take(&.{}));
+        try testing.expect(!r.take(&.{}));
+        try testing.expectError(error.TooManyRows, r.push(&.{3}));
+    }
+}
+
+test "sRGB filtering precedes format conversion" {
+    const opt: Options = .{ .filter = .box, .colorspace = .srgb };
+    const bw = [_]u8{ 0, 0, 0, 255, 255, 255, 255, 255 };
+    var rgba: [4]f32 = undefined;
+    for ([_]PixelFormat{ .rgba8, .bgra8 }) |src| {
+        try testResize(std.mem.sliceAsBytes(&rgba), .rgba_f32, 1, 1, &bw, src, 2, 1, opt);
+        try testing.expectApproxEqAbs(@as(f32, 188.0 / 255.0), rgba[0], 1e-6);
+    }
+    // Float inputs are already in the caller's transfer function.
+    const mid = [_]f32{ 0.2, 0.5, 0.8, 1 };
+    var out: [4]u8 = undefined;
+    try testResize(&out, .rgba8, 1, 1, std.mem.sliceAsBytes(&mid), .rgba_f32, 1, 1, opt);
+    try testing.expectEqualSlices(u8, &.{ 51, 128, 204, 255 }, &out);
+
+    // Opaque blue and transparent red average to half-opaque blue.
+    const pair = [_]u8{ 0, 0, 255, 255, 255, 0, 0, 0 };
+    try testResize(&out, .rgba8_premul, 1, 1, &pair, .rgba8, 2, 1, opt);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 128, 128 }, &out);
+    const pm = out;
+    try testResize(&out, .rgba8, 1, 1, &pm, .rgba8_premul, 1, 1, opt);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 255, 128 }, &out);
+}
+
+test "straight float color survives subnormal alpha" {
+    const src = [_]f32{ 1, 0, 0, std.math.floatTrueMin(f32) };
+    var dst: [4]f32 = undefined;
+    const in = std.mem.sliceAsBytes(&src);
+    try testResize(std.mem.sliceAsBytes(&dst), .rgba_f32, 1, 1, in, .rgba_f32, 1, 1, .{ .filter = .box });
+    try testing.expectEqualSlices(f32, &src, &dst);
 }

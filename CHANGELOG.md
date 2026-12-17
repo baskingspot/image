@@ -21,6 +21,8 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.resize` applies `.srgb` consistently across channel orders, float conversions and alpha modes. Call `resize.workLen` again for the extra conversion row these cases can need.
+- `image.resize` preserves straight float colors at subnormal alpha and `resize.Resizer` yields empty rows for zero-width destinations.
 - `image.ico.Decoder` reports `Frame.is_opaque` for an opaque PNG selected by `entry` or stored alone in an ICO or CUR file.
 - `image.netpbm.Decoder` rejects the first image of a raw sequence with `error.TooManyFrames` when `max_frames` is zero.
 - `image.gif.encodeAnimation` clamps even the longest `AnimationFrame.duration` to 65535 centiseconds without overflowing.
