@@ -152,10 +152,15 @@ height)` saying how much work memory to pass, and `image.EncodeError` as
   CI runs oracle-ci as its own job and uploads a failing run's mismatch
   inputs. `harness.checkDecoder` checks `decodeFrameConfig` against every
   `decodeFrame` where a decoder has one, and checks a decoder that can move
-  back with a seeker too. `just test` runs the Debug suite. `just test-release`
-  runs the same suite in ReleaseSafe. CI and `just ci` run both. ReleaseFast
-  is manual (`zig build test-unit -Doptimize=fast`): it leaves `undefined`
-  memory untouched (results/test-loop-20261217.md). `just bench-compare`
+  back with a seeker too. `just test` runs Debug with a fixed unit seed.
+  `just test png.Decoder` compiles a subset after edits. To switch focus
+  without rebuilding the full unit binary, use `just test-unit --filter=png.Decoder`.
+  Append `--seed=0x287ed909 --slowest=5` to replay and time a run.
+  **Owner decision:** local and CI tests always build in Debug, including
+  CPU variants, big-endian tests, fuzzing and the oracle comparison. No
+  ReleaseSafe or ReleaseFast test builds. Benchmarks and consumers choose
+  their own mode. Debug's `undefined` fill can hide stale deflate tables.
+  See results/test-loop-20261217.md and results/test-focus-20261217.md. `just bench-compare`
   reports peak RSS per operation and per size class.
 
 ## Benchmarks
@@ -578,9 +583,8 @@ owning the files adding-a-format.md assigns to its format plus
   batches need them. With the full corpus on an 8 GB orb (6 GiB cgroup),
   `just oracle 100000` peaks at 1.9 GiB (was OOM-killed at 5.6) and `just
 ci` at 4.65 GiB, the test compiles; the oracle pass is 16% faster. Pass 6
-  (results/test-memory-20261102.md) builds `just test`'s ReleaseFast unit
-  tests after ReleaseSafe instead of beside it: `just test` peaks at 3.3 GiB
-  (was 4.9) and takes 203 s (was 113).
+  (results/test-memory-20261102.md) serialized the former optimized test
+  builds: peak memory fell from 4.9 to 3.3 GiB and time rose from 113 to 203 s.
 - **WebP lossy encode** (branch `wave5-webp-lossy`, a new orb):
   `src/webp/vp8_encode.zig` and any new `src/webp/vp8_encode_*.zig` files,
   the webp_lossy_encode fuzz and oracle files, and the webp-encode-lossy
@@ -945,7 +949,7 @@ branch (image c595951, compress b1387a3), GitHub CI green on both: Zig
 0.17 tags `@intCast`'s truncate `nsw` from a signed source to an unsigned
 destination, so LLVM picked `packsswb` for JPEG's clamped stores off
 AVX-512; three sites `@truncate` instead, and `just test-cpu` (baseline and
-`x86_64_v3`, ReleaseSafe) runs in `just ci` and CI. compress's large
+`x86_64_v3`, Debug) runs in `just ci` and CI. compress's large
 `undefined` Debug locals blew up arm and riscv64 instruction selection and
 are heap-allocated. The `@intCast` flag is fixed in Zig 0.17.1 (checked with the repro:
 208, not 127), so the branch moved to 0.17.1 and dropped the workaround; no

@@ -2,7 +2,8 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
+    // Tests, fuzzers and the oracle always use Debug. Consumers pick their own mode.
+    const optimize: std.lang.Optimize = if (b.pkg_hash.len == 0) .debug else b.standardOptimizeOption(.{});
 
     // The one exported module. Everything below is a developer step, so a
     // consumer's fetch graph stops at this module.
@@ -35,6 +36,9 @@ pub fn build(b: *std.Build) void {
         .filters = if (filter) |name| &.{name} else &.{},
     });
     const run_mod_tests = b.addRunArtifact(mod_tests);
+    // testingx takes the last --seed, so a replay can override the default.
+    run_mod_tests.addArg("--seed=0x287ed909");
+    run_mod_tests.addPassthruArgs();
     // Zig keeps unnamed discovery tests even when no named test matches.
     if (filter) |name| run_mod_tests.addArg(b.fmt("--filter={s}", .{name}));
     const test_step = b.step("test", "Run the unit tests and each fuzz target once over its seeds");
@@ -71,6 +75,9 @@ pub fn build(b: *std.Build) void {
     // each target once over its seeds, as part of `test`.
     const zig_fuzz = b.addTest(.{
         .name = "fuzz-zig",
+        // Zig 0.17.1's x86 Debug backend emits no coverage PCs. Only the
+        // instrumented campaign needs LLVM, not the everyday seed run.
+        .use_llvm = b.option(bool, "fuzz-llvm", "Use LLVM for fuzz coverage"),
         .root_module = b.createModule(.{
             .root_source_file = b.path("test/fuzz/zig_fuzz.zig"),
             .target = target,
@@ -128,7 +135,7 @@ pub fn build(b: *std.Build) void {
 
     // The benchmark's Zig arm, bench-image: bench/zig's operations under
     // the C arms' harness (bench/c/arm.c). Built with -Dbench-optimize,
-    // fast unless set, whatever -Doptimize says.
+    // fast unless set.
     const bench_optimize = b.option(std.lang.Optimize, "bench-optimize", "The Zig arm's mode") orelse .fast;
     const bench_image = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),

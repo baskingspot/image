@@ -15,6 +15,7 @@ const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const builtin = @import("builtin");
 const testing = std.testing;
+const print = std.debug.print;
 const Io = std.Io;
 const assert = std.debug.assert;
 
@@ -1137,6 +1138,7 @@ test "round trips through the decoder at every effort" {
         testImage(px[0..len], c.w, c.colors, random);
         const src = try PixelBuffer.init(px[0..len], .bgra8, c.w, c.h);
         for (0..10) |effort| {
+            errdefer print("{d}x{d} colors {d} effort {d}\n", .{ c.w, c.h, c.colors, effort });
             const encoded = try testEncode(src, .{ .effort = @intCast(effort) }, file);
             try testDecode(encoded, back[0..len], c.w, c.h);
             try testing.expectEqualSlices(u8, px[0..len], back[0..len]);

@@ -41,12 +41,13 @@ cache-guard:
 test FILTER="": cache-guard
     zig build {{ if FILTER == "" { "test" } else { "test-unit -Dtest-filter=" + quote(FILTER) } }} --summary all
 
-[doc("Run the Debug suite in ReleaseSafe")]
+[doc("Reuse the full Debug unit binary with testingx flags (e.g. --filter=png.Decoder --seed=42 --slowest=3)")]
 [group("test")]
-test-release: cache-guard
-    zig build test -Doptimize=safe --summary all
+[positional-arguments]
+test-unit *ARGS: cache-guard
+    zig build test-unit --summary all -- "$@"
 
-[doc("Unit tests, the guide's examples, and each fuzz target over its seeds in ReleaseSafe, built for baseline x86-64 and for x86-64-v3, on an x86-64 host")]
+[doc("Run the Debug suite for baseline x86-64 and x86-64-v3 on an x86-64 host")]
 [group("test")]
 test-cpu: cache-guard
     #!/usr/bin/env bash
@@ -59,8 +60,8 @@ test-cpu: cache-guard
         echo "test-cpu: not an x86-64 host, skipped" >&2
         exit 0
     fi
-    zig build test -Doptimize=safe -Dcpu=baseline --summary all
-    zig build test -Doptimize=safe -Dcpu=x86_64_v3 --summary all
+    zig build test -Dcpu=baseline --summary all
+    zig build test -Dcpu=x86_64_v3 --summary all
 
 [doc("Unit tests on a big-endian target, s390x, under qemu")]
 [group("test")]
@@ -109,10 +110,10 @@ corpus-sums *DIRS:
         (cd "$d" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$d.sha256"
     done
 
-[doc("Run every fuzz target (or TARGETS) for SECONDS in all, or SECONDS each when written N/target (such as 60/target), ReleaseSafe; findings go to zig-out/fuzz/")]
+[doc("Run every fuzz target (or TARGETS) for SECONDS in all, or SECONDS each when written N/target (such as 60/target), Debug; findings go to zig-out/fuzz/")]
 [group("fuzz")]
 fuzz SECONDS="600" SEED="" *TARGETS: cache-guard
-    zig build fuzz -Doptimize=safe
+    zig build fuzz
     zig-out/bin/fuzz run {{ TARGETS }} \
         {{ if SECONDS =~ '/target$' { "--seconds-each " + trim_end_match(SECONDS, "/target") } else { "--seconds " + SECONDS } }} \
         {{ if SEED == "" { "" } else { "--seed " + SEED } }}
@@ -130,7 +131,7 @@ fuzz-zig N="1M": cache-guard
     log=zig-out/fuzz/zig-build.log
     mkdir -p zig-out/fuzz
     status=0
-    zig build fuzz-zig -Doptimize=safe --fuzz={{ N }} 2>&1 | tee "$log" || status=$?
+    zig build fuzz-zig -Dfuzz-llvm --fuzz={{ N }} 2>&1 | tee "$log" || status=$?
     if grep -qF -e 'failed with error.' -e 'terminated with signal' -e 'input saved to' "$log"; then
         echo "fuzz-zig: the fuzzer reported a failure; its report is in $log" >&2
         exit 1
@@ -159,7 +160,7 @@ oracle-build:
     mkdir -p "$obj" zig-out/bin
     # shellcheck disable=SC2046
     flags=$(just _link MagickWand $(sed -n 's|.*// link: ||p' test/oracle/formats.def))
-    cflags="-O2 -std=c11 -Wall"
+    cflags="-O0 -g -std=c11 -Wall"
     objects=()
     pids=()
     for c in test/oracle/*.c; do
@@ -203,7 +204,7 @@ oracle N="100000" SEED="1" *FORMATS: cache-guard
     set -euo pipefail
     # The C oracle builds while Zig builds the comparison.
     just oracle-build &
-    zig build oracle -Doptimize=safe
+    zig build oracle
     wait $!
     zig-out/bin/oracle-compare {{ N }} {{ SEED }} {{ FORMATS }}
 
@@ -435,4 +436,4 @@ doc-deploy: doc
 
 [doc("Everything CI runs: the tests, the tests built for older x86-64 CPUs, the big-endian tests, lint, the oracle comparison, and the docs build")]
 [group("ci")]
-ci: test test-release test-cpu test-be lint oracle-ci doc
+ci: test test-cpu test-be lint oracle-ci doc

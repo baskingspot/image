@@ -88,9 +88,9 @@ To compile and run only matching unit tests, use a name substring:
 Run the other suites separately with `zig build test-examples`,
 `zig build test-compare`, or `zig build fuzz-zig` (seeds only).
 
-`just test-release` runs the full suite in ReleaseSafe. ReleaseFast is
-manual: `zig build test-unit -Doptimize=fast`.
-`just ci` runs Debug and ReleaseSafe, the CPU and big-endian tests, the linters, the differential
+All local and CI tests run in Debug, including fuzzing and oracle comparisons.
+`just ci` runs the native tests, baseline x86-64 and x86-64-v3 on x86-64 hosts,
+the big-endian tests, the linters, the differential
 comparison against the reference decoders, and the site build. `just fuzz`, `just oracle`, and
 `just bench-compare` run the longer versions. `just corpus` fetches the
 conformance suites (see [`corpus/README.md`](corpus/README.md) and

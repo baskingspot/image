@@ -11,6 +11,7 @@
 //! string's code is below the end code.
 
 const std = @import("std");
+const print = std.debug.print;
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
 const Io = std.Io;
@@ -171,16 +172,47 @@ pub const Encoder = struct {
 };
 
 const lzw = @import("lzw.zig");
+const Allocator = std.mem.Allocator;
+
+const RoundTripScratch = struct {
+    aw: Io.Writer.Allocating,
+    table: []u32,
+    codes: std.ArrayList(u8),
+    dec_table: *lzw.Table,
+    out: []u8,
+
+    fn init(gpa: Allocator, max_len: usize) !RoundTripScratch {
+        const table = try gpa.alloc(u32, tableLen(max_len));
+        errdefer gpa.free(table);
+        const dec_table = try gpa.create(lzw.Table);
+        errdefer gpa.destroy(dec_table);
+        const out = try gpa.alloc(u8, max_len + lzw.out_slack);
+        return .{
+            .aw = .init(gpa),
+            .table = table,
+            .codes = .empty,
+            .dec_table = dec_table,
+            .out = out,
+        };
+    }
+
+    fn deinit(s: *RoundTripScratch, gpa: Allocator) void {
+        gpa.free(s.out);
+        gpa.destroy(s.dec_table);
+        s.codes.deinit(gpa);
+        gpa.free(s.table);
+        s.aw.deinit();
+        s.* = undefined;
+    }
+};
 
 /// Compresses `data` and decodes it again with this package's decoder,
 /// from the sub-blocks' data.
-fn roundTrip(data: []const u8, min_bits: u4) !void {
-    const gpa = testing.allocator;
-    var aw: Io.Writer.Allocating = .init(gpa);
-    defer aw.deinit();
-    const table = try gpa.alloc(u32, tableLen(data.len));
-    defer gpa.free(table);
-    var e: Encoder = try .init(&aw.writer, table, min_bits);
+fn roundTrip(s: *RoundTripScratch, gpa: Allocator, data: []const u8, min_bits: u4) !void {
+    errdefer print("width {d} length {d}\n", .{ min_bits, data.len });
+    s.aw.clearRetainingCapacity();
+    const table = s.table[0..tableLen(data.len)];
+    var e: Encoder = try .init(&s.aw.writer, table, min_bits);
     // In pieces of several sizes, so state carries across calls.
     var i: usize = 0;
     var step: usize = 1;
@@ -190,49 +222,52 @@ fn roundTrip(data: []const u8, min_bits: u4) !void {
         i += n;
     }
     try e.finish();
-    const file = aw.written();
+    const file = s.aw.written();
     try testing.expectEqual(min_bits, file[0]);
     // Gather the sub-blocks' data.
-    var codes: std.ArrayList(u8) = .empty;
-    defer codes.deinit(gpa);
+    s.codes.clearRetainingCapacity();
+    try s.codes.ensureUnusedCapacity(gpa, file.len);
     var p: usize = 1;
     while (file[p] != 0) {
-        try codes.appendSlice(gpa, file[p + 1 ..][0..file[p]]);
+        s.codes.appendSliceAssumeCapacity(file[p + 1 ..][0..file[p]]);
         p += 1 + @as(usize, file[p]);
     }
     try testing.expectEqual(file.len, p + 1);
-    const t = try gpa.create(lzw.Table);
-    defer gpa.destroy(t);
-    const out = try gpa.alloc(u8, data.len + lzw.out_slack);
-    defer gpa.free(out);
-    var z: lzw.Decoder = .init(t, min_bits);
-    const r = z.decode(codes.items, 0, out, 0);
+    const out = s.out[0 .. data.len + lzw.out_slack];
+    var z: lzw.Decoder = .init(s.dec_table, min_bits);
+    const r = z.decode(s.codes.items, 0, out, 0);
     try testing.expectEqual(lzw.Status.end, r.status);
     try testing.expectEqualSlices(u8, data, out[0..r.out_pos]);
 }
 
 test "LZW round trips: empty, runs, noise that fills the table, every width" {
     const gpa = testing.allocator;
-    try roundTrip("", 2);
-    try roundTrip(&.{0}, 2);
-    try roundTrip(&.{ 1, 1, 1, 1, 1, 1, 1 }, 2);
-    const big = try gpa.alloc(u8, 200_000);
+    const big_len = 200_000;
+    var scratch: RoundTripScratch = try .init(gpa, big_len);
+    defer scratch.deinit(gpa);
+    try roundTrip(&scratch, gpa, "", 2);
+    try roundTrip(&scratch, gpa, &.{0}, 2);
+    try roundTrip(&scratch, gpa, &.{ 1, 1, 1, 1, 1, 1, 1 }, 2);
+    const big = try gpa.alloc(u8, big_len);
     defer gpa.free(big);
     var prng: std.Random.DefaultPrng = .init(1);
     const random = prng.random();
     for (2..9) |bits| {
         const b: u4 = @intCast(bits);
+        const mask: u8 = @intCast((@as(u16, 1) << b) - 1);
         // Noise fills the table many times over; long runs reach strings
         // of every length; a mix crosses each width at many places.
-        for (big) |*v| v.* = @intCast(random.uintLessThan(u16, @as(u16, 1) << b));
-        try roundTrip(big, b);
+        random.bytes(big);
+        for (big) |*v| v.* &= mask;
+        try roundTrip(&scratch, gpa, big, b);
         @memset(big, 1);
-        try roundTrip(big, b);
+        try roundTrip(&scratch, gpa, big, b);
+        random.bytes(big);
         for (big, 0..) |*v, i| {
-            v.* = if (i % 1000 < 500) @truncate(i % (@as(usize, 1) << b)) else random.uintLessThan(u8, 2);
+            v.* = if (i % 1000 < 500) @as(u8, @truncate(i)) & mask else v.* & 1;
         }
-        try roundTrip(big, b);
+        try roundTrip(&scratch, gpa, big, b);
         // Every length up to well past a width change.
-        for (0..600) |n| try roundTrip(big[0..n], b);
+        for (0..600) |n| try roundTrip(&scratch, gpa, big[0..n], b);
     }
 }

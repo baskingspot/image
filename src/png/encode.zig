@@ -26,6 +26,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const print = std.debug.print;
 const Io = std.Io;
 const zlib = @import("compress").zlib;
 
@@ -773,10 +774,8 @@ test "max_depth 8 stores 16-bit sources at 8 bits, still reduced" {
 test "the bytes do not depend on what the work memory held" {
     // ICO sizes a PNG entry by encoding it into a discarding writer, then
     // encodes it again over the same work memory, so the two must agree.
-    // Debug and ReleaseSafe write 0xaa over memory set to `undefined`,
-    // which hides a match-finder table a stream fails to clear; only a
-    // ReleaseFast build (`zig build test -Doptimize=ReleaseFast`) catches
-    // that here.
+    // Debug fills undefined storage, so this checks reuse of caller memory
+    // but cannot rule out stale entries in the deflate match finder.
     const gpa = testing.allocator;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const random = prng.random();
@@ -839,6 +838,7 @@ test "the bytes do not depend on what the work memory held" {
             }
             const n = w.end;
             for (0..6) |dirt| {
+                errdefer print("effort {t} animated {} work history {d}\n", .{ effort, animated == 1, dirt });
                 var sink: Io.Writer.Discarding = .init(&.{});
                 switch (dirt) {
                     0 => @memset(work, 0xff),

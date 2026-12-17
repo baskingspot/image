@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const print = std.debug.print;
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
 
@@ -225,14 +226,47 @@ inline fn expand(t: *const Table, tail_in: u64, meta: u32, out: []u8, o: usize) 
 // than against its own table.
 
 pub const testing_encoder = struct {
+    const Scratch = struct {
+        out: std.ArrayList(u8),
+        dict: std.StringHashMapUnmanaged(u16),
+        cleared: bool,
+
+        const empty: Scratch = .{
+            .out = .empty,
+            .dict = .empty,
+            .cleared = false,
+        };
+
+        fn deinit(s: *Scratch, gpa: Allocator) void {
+            s.dict.deinit(gpa);
+            s.out.deinit(gpa);
+            s.* = undefined;
+        }
+    };
+
     /// LZW codes for `data` with literals of `min_bits` bits. `clear_every`
     /// emits a clear code after that many codes once the table is full;
     /// null never clears again, so codes stay 12 bits (a deferred clear).
     pub fn encode(gpa: Allocator, data: []const u8, min_bits: u4, clear_every: ?usize) ![]u8 {
-        var out: std.ArrayList(u8) = .empty;
-        errdefer out.deinit(gpa);
-        var dict: std.StringHashMapUnmanaged(u16) = .empty;
-        defer dict.deinit(gpa);
+        var s: Scratch = .empty;
+        defer s.deinit(gpa);
+        _ = try encodeInto(&s, gpa, data, min_bits, clear_every);
+        return s.out.toOwnedSlice(gpa);
+    }
+
+    /// Encodes into reusable `Scratch`, returning a slice of `s.out` valid
+    /// until the next call.
+    fn encodeInto(
+        s: *Scratch,
+        gpa: Allocator,
+        data: []const u8,
+        min_bits: u4,
+        clear_every: ?usize,
+    ) ![]const u8 {
+        s.out.clearRetainingCapacity();
+        s.dict.clearRetainingCapacity();
+        s.cleared = false;
+        try s.dict.ensureTotalCapacity(gpa, @intCast(@min(data.len, max_codes)));
         const clear = @as(u16, 1) << min_bits;
         var next: u16 = clear + 2;
         var width: u4 = min_bits + 1;
@@ -249,7 +283,7 @@ pub const testing_encoder = struct {
                 }
             }
         };
-        try Put.put(&out, gpa, &acc, &nbits, clear, width);
+        try Put.put(&s.out, gpa, &acc, &nbits, clear, width);
         var full_codes: usize = 0;
         var i: usize = 0;
         while (i < data.len) {
@@ -257,14 +291,14 @@ pub const testing_encoder = struct {
             var n: usize = 1;
             var code: u16 = data[i];
             while (i + n < data.len) {
-                const c = dict.get(data[i .. i + n + 1]) orelse break;
+                const c = s.dict.get(data[i .. i + n + 1]) orelse break;
                 code = c;
                 n += 1;
             }
-            try Put.put(&out, gpa, &acc, &nbits, code, width);
+            try Put.put(&s.out, gpa, &acc, &nbits, code, width);
             if (i + n < data.len) {
                 if (next < max_codes) {
-                    try dict.put(gpa, data[i .. i + n + 1], next);
+                    s.dict.putAssumeCapacity(data[i .. i + n + 1], next);
                     next += 1;
                     // The decoder widens one code later than the encoder
                     // assigns, as it learns each entry a code late.
@@ -272,8 +306,9 @@ pub const testing_encoder = struct {
                 } else if (clear_every) |every| {
                     full_codes += 1;
                     if (full_codes == every) {
-                        try Put.put(&out, gpa, &acc, &nbits, clear, width);
-                        dict.clearRetainingCapacity();
+                        try Put.put(&s.out, gpa, &acc, &nbits, clear, width);
+                        s.cleared = true;
+                        s.dict.clearRetainingCapacity();
                         next = clear + 2;
                         width = min_bits + 1;
                         full_codes = 0;
@@ -285,9 +320,9 @@ pub const testing_encoder = struct {
         // The decoder adds an entry for the last code too, a code late, and
         // reads the end code at the width that leaves it.
         if (next >= @as(u16, 1) << width and width < 12) width += 1;
-        try Put.put(&out, gpa, &acc, &nbits, clear + 1, width);
-        if (nbits > 0) try out.append(gpa, @truncate(acc));
-        return out.toOwnedSlice(gpa);
+        try Put.put(&s.out, gpa, &acc, &nbits, clear + 1, width);
+        if (nbits > 0) try s.out.append(gpa, @truncate(acc));
+        return s.out.items;
     }
 };
 
@@ -319,33 +354,57 @@ test "round trip: strings, a full table, and deferred clears" {
     const gpa = testing.allocator;
     const table = try gpa.create(Table);
     defer gpa.destroy(table);
-    var prng: std.Random.DefaultPrng = .init(testing.random_seed);
+    var enc: testing_encoder.Scratch = .empty;
+    defer enc.deinit(gpa);
+    var prng: std.Random.DefaultPrng = .init(1);
     const random = prng.random();
-    const data = try gpa.alloc(u8, 40000);
+    // Noise lengths per min_bits (1..8) chosen to fill the 4096-entry table
+    // and emit >100 additional codes so null, 1, and 100 all diverge.
+    const noise_lens = [_]usize{ 0, 42_000, 24_000, 15_000, 10_500, 8_000, 6_500, 5_600, 5_200 };
+    const max_len = noise_lens[1];
+    const data = try gpa.alloc(u8, max_len);
     defer gpa.free(data);
-    const out = try gpa.alloc(u8, data.len + out_slack);
+    const out = try gpa.alloc(u8, max_len + out_slack);
     defer gpa.free(out);
     for (0..9) |m| {
         const min_bits: u4 = @intCast(m);
-        for (0..4) |kind| {
-            const len = 1 + random.uintLessThan(usize, data.len);
-            const mask: u8 = @intCast((@as(u16, 1) << min_bits) - 1);
-            for (data[0..len], 0..) |*b, i| {
-                const v: usize = switch (kind) {
-                    // Runs, so strings grow long (past 8 bytes, many chunks).
-                    0 => if (i % 3000 < 1500) 0 else 1,
-                    1 => random.int(u8),
-                    2 => i / 7 % 5,
-                    else => (i * i / 31) % 13,
-                };
-                b.* = @as(u8, @truncate(v)) & mask;
+        const mask: u8 = @intCast((@as(u16, 1) << min_bits) - 1);
+        // min_bits == 0 has only symbol 0, so every kind is identical and never
+        // fills the table; one long run exercises width growth and multi-chunk strings.
+        const kinds: usize = if (min_bits == 0) 1 else 4;
+        for (0..kinds) |kind| {
+            const len: usize = switch (kind) {
+                0 => 3_600,
+                1 => noise_lens[m],
+                2 => 4_000,
+                else => 6_000,
+            };
+            const slice = data[0..len];
+            if (kind == 1) {
+                random.bytes(slice);
+                for (slice) |*b| b.* &= mask;
+            } else {
+                for (slice, 0..) |*b, i| {
+                    const v: usize = switch (kind) {
+                        // Runs, so strings grow long (past 8 bytes, many chunks).
+                        0 => if (i % 3000 < 1500) 0 else 1,
+                        2 => i / 7 % 5,
+                        else => (i * i / 31) % 13,
+                    };
+                    b.* = @as(u8, @truncate(v)) & mask;
+                }
             }
-            for ([_]?usize{ null, 1, 100 }) |every| {
-                const codes = try testing_encoder.encode(gpa, data[0..len], min_bits, every);
-                defer gpa.free(codes);
+            // Only noise fills the 4096-entry table at these lengths; non-filling
+            // kinds produce identical streams for every clear policy.
+            const clear_policies: []const ?usize = if (kind == 1) &.{ null, 1, 100 } else &.{null};
+            for (clear_policies) |every| {
+                errdefer print("width {d} kind {d} clear {?d}\n", .{ min_bits, kind, every });
+                const codes = try testing_encoder.encodeInto(&enc, gpa, slice, min_bits, every);
+                try testing.expectEqual(every != null, enc.cleared);
                 for ([_]usize{ 1, 3, 255, codes.len }) |step| {
+                    errdefer print("chunk {d}\n", .{step});
                     const got = try decodeAll(table, codes, min_bits, out, step);
-                    try testing.expectEqualSlices(u8, data[0..len], got);
+                    try testing.expectEqualSlices(u8, slice, got);
                 }
             }
         }

@@ -39,6 +39,7 @@
 const std = @import("std");
 const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -282,10 +283,23 @@ fn write(
         if (p.width == 0 or p.height == 0) return error.BadFrame;
         if (@as(u64, f.x) + p.width > width or @as(u64, f.y) + p.height > height) return error.BadFrame;
     }
+    var s = bindState(l, w, width, height, animated, options, work);
+    try writeFrames(&s, frames);
+}
+
+fn bindState(
+    l: Layout,
+    w: *Io.Writer,
+    width: u32,
+    height: u32,
+    animated: bool,
+    options: EncodeOptions,
+    work: []u8,
+) State {
     const base = std.mem.alignForward(usize, @intFromPtr(work.ptr), 8) - @intFromPtr(work.ptr);
     const mem = work[base..];
     const wide: usize = width;
-    var s: State = .{
+    return .{
         .out = w,
         .options = options,
         .animated = animated,
@@ -302,11 +316,14 @@ fn write(
         .image = if (l.image) |i| mem[i..][0 .. wide * height] else null,
         .spill = mem[l.spill..][0..l.spill_len],
     };
+}
+
+fn writeFrames(s: *State, frames: []const AnimationFrame) EncodeError!void {
     for (frames, 0..) |f, i| {
         const prev: ?AnimationFrame = if (i > 0) frames[i - 1] else null;
-        try writeFrame(&s, f, prev, i == 0);
+        try writeFrame(s, f, prev, i == 0);
     }
-    try w.writeByte(0x3b);
+    try s.out.writeByte(0x3b);
 }
 
 /// A frame's plan: the region stored, how its pixels become indices, and
@@ -947,6 +964,43 @@ test "the contract's errors" {
         .duration = 0,
         .disposal = .none,
     }}, .{}, work));
+}
+
+test "exact GIF remaps rows beyond the index storage in both row orders" {
+    const gpa = testing.allocator;
+    const w = 7;
+    const h = 9;
+    var rgba: [w * h * 4]u8 = undefined;
+    for (0..w * h) |i| {
+        rgba[i * 4 ..][0..4].* = .{ @intCast(i), 40, 90, if (i % 5 == 0) 0 else 255 };
+    }
+    var want = rgba;
+    binarize(&want);
+    const frame: AnimationFrame = .{
+        .pixels = try PixelBuffer.init(&rgba, .rgba8, w, h),
+        .x = 0,
+        .y = 0,
+        .duration = 0,
+        .disposal = .none,
+    };
+    for ([_]bool{ false, true }) |interlace| {
+        const options: EncodeOptions = .{ .interlace = interlace };
+        const layout = Layout.of(options, w, h).?;
+        const work = try gpa.alloc(u8, layout.total);
+        defer gpa.free(work);
+        // Only whole rows fit. Interlacing visits kept and remapped rows out of order.
+        for ([_]usize{ 0, w, 2 * w + 1, w * h }) |capacity| {
+            errdefer print("interlace {} spill {d}\n", .{ interlace, capacity });
+            var aw: Io.Writer.Allocating = .init(gpa);
+            defer aw.deinit();
+            var s = bindState(layout, &aw.writer, w, h, false, options, work);
+            s.spill = s.spill[0..capacity];
+            try writeFrames(&s, &.{frame});
+            const all = try decodeAll(gpa, aw.written());
+            defer freeAll(gpa, all);
+            try testing.expectEqualSlices(u8, &want, all.canvases[0]);
+        }
+    }
 }
 
 test "an exact image too large to keep all its indices while counting comes back exactly" {
