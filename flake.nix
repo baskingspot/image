@@ -1,6 +1,9 @@
 {
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    # A nixpkgs master commit, the merge of zig_0_17 0.17.0 -> 0.17.1:
+    # nixos-unstable still has 0.17.0. Back to nixos-unstable once it has
+    # 0.17.1.
+    nixpkgs.url = "github:nixos/nixpkgs/212e30a1c30f68dc530636849eddef168d9497d0";
     flake-parts.follows = "baskingspot/flake-parts";
     baskingspot = {
       url = "github:baskingspot/nix";
@@ -11,12 +14,12 @@
   outputs =
     inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      # imports and inputsFrom below mirror each other, except the toolchain
-      # version: pick that once, in the import.
+      # imports and inputsFrom below mirror each other, including the
+      # toolchain version: change both together.
       imports = with inputs.baskingspot.flakeModules; [
         base
         docs
-        zig."0.16"
+        zig."0.17"
       ];
 
       perSystem =
@@ -60,7 +63,7 @@
             inputsFrom = with config.devShells; [
               base
               docs
-              zig
+              config.devShells."zig-0-17"
             ];
 
             # Project-specific tools.

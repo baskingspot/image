@@ -672,7 +672,7 @@ fn storeRow(p: *const Plan, m: Memory, y: u32, dst: []u8) void {
     if (p.invert) for (dst) |*b| {
         b.* = ~b.*;
     };
-    if (p.bits == 16 and builtin.cpu.arch.endian() == .big) {
+    if (p.bits == 16 and builtin.target.cpu.arch.endian() == .big) {
         var i: usize = 0;
         while (i < dst.len) : (i += 2) std.mem.swap(u8, &dst[i], &dst[i + 1]);
     }
@@ -971,7 +971,8 @@ test "deflate strips start in place, whatever the work memory held" {
                 // clean.
                 else => {
                     var sink: Io.Writer.Discarding = .init(&.{});
-                    try encode(&sink.writer, top, .{ .compression = .deflate, .effort = @enumFromInt(dirt - 3) }, work);
+                    const e = std.enums.values(Effort)[dirt - 3];
+                    try encode(&sink.writer, top, .{ .compression = .deflate, .effort = e }, work);
                 },
             }
             w = .fixed(got);

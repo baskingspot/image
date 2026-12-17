@@ -936,11 +936,9 @@ written alpha is 0, and an integer path for large 8-bit downscales.
 
 ### Zig 0.17
 
-Started 2026-11-04 by the owner, as one orb
-(T-01a1a754-93ae-703c-9168-db8127d1e993): a long-lived `zig-0.17` branch
-on image, ported to Zig 0.17, while main stays on 0.16. It owns that
-branch, pinning testingx's `zig-0.17` and a `zig-0.17` branch of compress
-if compress needs one. Pixels and encoded bytes must not change. Landed on the
+Image requires Zig 0.17.1 or a later 0.17. The port started 2026-11-04 on
+`zig-0.17` (T-01a1a754-93ae-703c-9168-db8127d1e993). Pixels and encoded
+bytes must not change. Landed on the
 branch (image c595951, compress b1387a3), GitHub CI green on both: Zig
 0.17 tags `@intCast`'s truncate `nsw` from a signed source to an unsigned
 destination, so LLVM picked `packsswb` for JPEG's clamped stores off
@@ -948,9 +946,62 @@ AVX-512; three sites `@truncate` instead, and `just test-cpu` (baseline and
 `x86_64_v3`, ReleaseSafe) runs in `just ci` and CI. compress's large
 `undefined` Debug locals blew up arm and riscv64 instruction selection and
 are heap-allocated. The `@intCast` flag is fixed in Zig 0.17.1 (checked with the repro:
-208, not 127), so the branch moves to 0.17.1 and drops the workaround; no
-issue filed. Row 77 (sort ties: vendored 0.16 pdq or ties by index) is the
-owner's.
+208, not 127), so the branch moved to 0.17.1 and dropped the workaround; no
+issue filed. Sort ties are decision 79, merged from main.
+
+Ported 2026-11-04 (results/zig017-20261104.md). The flake takes
+`zig."0.17"` and `devShells."zig-0-17"` from a newer baskingspot/nix;
+testingx is v0.4.0 (it builds on 0.16 and 0.17; its runner picks the seed,
+since `b.graph.random_seed` is gone), and compress is its `zig-0.17`
+branch. What 0.17 changed here: `**` is gone (`@splat`, `std.simd.repeat`
+for multi-byte patterns); `@bitCast` between arrays or vectors and wider
+types is little-endian on every host, so the big-endian `@bitReverse` and
+`@byteSwap` fix-ups around bool-vector masks and byte-lane casts went, and
+native-endian sample loads in `convert.zig` and `jpeg/sample.zig` read and
+write memory with `std.mem.bytesToValue` and `toBytes`; `@hasDecl` sees
+only `pub` declarations; `@typeInfo` is struct-of-arrays (`field_names`,
+`decl_names`, `param_types`, `error_names`); `std.builtin` is `std.lang`,
+`builtin.cpu` is `builtin.target.cpu`, `OptimizeMode` is `Optimize` with
+`debug`/`safe`/`fast`/`small` (the justfile passes those); `@intFromEnum`
+and `@enumFromInt` are `@backingInt` and `@fromBackingInt` (zig fmt);
+`StaticBitSet.initEmpty` is `bit_set.Static.empty`; `allocPrint` and
+`bufPrint` are `Allocator.print` and `mem.print`; `linux.waitpid` takes
+an `*i32` status (the fuzz driver). Zig 0.17 reworked
+`std.sort.pdq`, which orders equal elements differently, and the WebP
+lossless entropy tiles and GIF's quantizer sorted with ties, so WebP
+lossless and lossy-with-alpha output changed on 32 of the bench corpus
+rows. The branch first kept 0.16's pdq in `src/sort.zig`; decision 79 then
+broke those ties by index on main (results/sort-ties-20261105.md), and
+merged into the branch that replaced `src/sort.zig`, which is gone. Every
+`bench-image check` row is identical to main's again.
+
+CI on the branch then failed JPEG on GitHub's runner, which has no AVX-512:
+Zig 0.17.0 marks a signed-to-unsigned `@intCast` `trunc nsw`, so LLVM
+narrowed clamped vectors with signed saturation (128-255 to 127). Zig
+0.17.1 fixes the flag, so the branch needs 0.17.1 (`minimum_zig_version`,
+and the flake pins a nixpkgs master commit with it until nixos-unstable
+has it) and the three JPEG sites are `@intCast` again; no issue was filed.
+`just test-cpu` runs the tests built for baseline and `x86_64_v3`, in
+`just ci` and CI, so a host with AVX-512 cannot hide such a bug. compress's
+large `undefined` Debug locals are not fixed by 0.17.1: in a function with
+intrinsics disabled, an `undefined` local over 512 KiB is still an inline
+copy, and compress keeps those buffers on the heap. Both are in
+results/zig017-20261104.md.
+
+Zig 0.17.1 lowers Swap3's 192-byte `@shuffle` (RGB↔BGR, 64 pixels a
+block, results/convert-tails-20261102.md) one byte at a time, AVX-512 or
+not: 36 KB of code per sample type and about 20 MP/s, 140× off on 24-bit
+TGA decode. The port's speed check timed no TGA or BMP row. Swap3 runs
+16-pixel blocks again, so every kernel has one block size, and `blocks`'s
+cache-line-aligned wide path and `lineStart` are gone
+(results/convert-swap3-20261105.md: 9 KB for both kernels, rgb8→bgr8
+16 GP/s native and 1.6 GP/s baseline per 1000-pixel call). Zig 0.17.1
+also lowers a `@bitCast` from bytes to `@Vector(n, u16)` with shifts and
+inserts, which held `Swap3(u16)` to about 25 MP/s and `Swap4(u16)` to
+400 MP/s native, so both swap kernels shuffle bytes, each sample's bytes
+moving together, for both sample types (results/convert-swap16-20261105.md:
+per 1000-pixel call, rgb16→bgr16 8.8 GP/s native and 2.5 baseline,
+rgba16→bgra16 15.9 and 5.0; the four kernels 12 KB to 3.6 KB).
 
 ## Decisions to measure
 

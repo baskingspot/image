@@ -503,6 +503,7 @@ fn through(dst: PixelFormat, h: *const headers.ImageHeader, p: PixelFormat) Pixe
 fn metadata(d: *const Decoder) decode.Metadata {
     const h = &d.image;
     var m: decode.Metadata = .empty;
+    m.orientation = @fromBackingInt(@intCast(h.orientation));
     const c = &h.colour;
     if (c.want_icc and h.xyb) {
         m.transfer = .linear;
@@ -1792,16 +1793,17 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
     }
 }
 
-test "the colour encoding and intensity target are reported" {
+test "the orientation, colour encoding and intensity target are reported" {
     // 8 by 8 lossless files from cjxl with `-x color_space=` and
     // `--intensity_target`: BT.2100 primaries with PQ at 4000 nits, P3 with
     // a gamma of 0.45455, and custom primaries and white point (0.7, 0.29;
     // 0.2, 0.75; 0.12, 0.05; white 0.31, 0.32) with HLG, which jxlinfo
     // reports at 1000 nits. BT.2100's primaries are BT.2020's.
+    // The first file has orientation 6 (right_top) in its extra fields.
     const files = [_][]const u8{
         "\x00\x00\x00\x0c\x4a\x58\x4c\x20\x0d\x0a\x87\x0a\x00\x00\x00\x14\x66\x74\x79\x70\x6a\x78\x6c\x20" ++
             "\x00\x00\x00\x00\x6a\x78\x6c\x20\x00\x00\x00\x09\x6a\x78\x6c\x6c\x0a\x00\x00\x00\x33\x6a\x78\x6c" ++
-            "\x63\xff\x0a\x41\x04\xfc\x00\xe4\xd1\x03\xbd\x06\x00\x00\x00\x80\x08\x00\x01\x00\x58\x00\x4b\x18" ++
+            "\x63\xff\x0a\x41\x2c\xfc\x00\xe4\xd1\x03\xbd\x06\x00\x00\x00\x80\x08\x00\x01\x00\x58\x00\x4b\x18" ++
             "\x8b\x15\x00\x9c\x11\x83\x97\xbb\x03\x38\x83\x57\x54\x00\xc0\xb9\x66\x26\x33\x13",
         "\x00\x00\x00\x0c\x4a\x58\x4c\x20\x0d\x0a\x87\x0a\x00\x00\x00\x14\x66\x74\x79\x70\x6a\x78\x6c\x20" ++
             "\x00\x00\x00\x00\x6a\x78\x6c\x20\x00\x00\x00\x09\x6a\x78\x6c\x6c\x0a\x00\x00\x00\x2f\x6a\x78\x6c" ++
@@ -1818,7 +1820,7 @@ test "the colour encoding and intensity target are reported" {
             .transfer = .pq,
             .primaries = .{ 0.708, 0.292, 0.17, 0.797, 0.131, 0.046, 0.3127, 0.329 },
             .intensity_target = 4000,
-            .orientation = .top_left,
+            .orientation = .right_top,
             .gamma = null,
             .cicp = null,
             .mastering_display = null,
@@ -1867,6 +1869,7 @@ test "the colour encoding and intensity target are reported" {
         var r: Io.Reader = .fixed(file);
         var d: Decoder = .init(&r, .{});
         const m = (try d.decodeConfig()).metadata;
+        try testing.expectEqual(w.orientation, m.orientation);
         try testing.expectEqual(w.transfer, m.transfer);
         try testing.expectEqual(w.gamma, m.gamma);
         try testing.expectEqual(w.intensity_target, m.intensity_target);
@@ -1889,7 +1892,7 @@ test "an image survives a broken box after its codestream" {
     const work = try testing.allocator.alloc(u8, (try d.decodeConfig()).work_len);
     defer testing.allocator.free(work);
     _ = (try d.decodeFrame(dst, work)).?;
-    try testing.expectEqualSlices(u8, &([_]u8{ 0x20, 0x40, 0x60 } ** 4), &px);
+    try testing.expectEqualSlices(u8, &@as([12]u8, std.simd.repeat(12, [_]u8{ 0x20, 0x40, 0x60 })), &px);
     try testing.expectError(error.Truncated, d.decodeFrame(dst, work));
     // An Exif box after the codestream is reported once the decode ends.
     r = .fixed(file ++ "\x00\x00\x00\x10Exif\x00\x00\x00\x00MM\x00\x2a");

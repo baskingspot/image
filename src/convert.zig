@@ -38,7 +38,7 @@
 
 const std = @import("std");
 const testing = std.testing;
-const builtin = @import("builtin");
+const native_endian = @import("builtin").target.cpu.arch.endian();
 const print = std.debug.print;
 
 const PixelFormat = @import("pixel.zig").PixelFormat;
@@ -220,7 +220,7 @@ inline fn load(comptime f: PixelFormat, bytes: []const u8, pixel: usize, channel
     const at = (pixel * f.channelCount() + channel) * f.bytesPerSample();
     return switch (comptime f.sample()) {
         .u8 => bytes[at],
-        .u16 => std.mem.readInt(u16, bytes[at..][0..2], builtin.cpu.arch.endian()),
+        .u16 => std.mem.readInt(u16, bytes[at..][0..2], native_endian),
         .f32 => unreachable,
     };
 }
@@ -229,8 +229,8 @@ inline fn loadFloat(comptime f: PixelFormat, bytes: []const u8, pixel: usize, ch
     const at = (pixel * f.channelCount() + channel) * f.bytesPerSample();
     return switch (comptime f.sample()) {
         .u8 => @as(f32, @floatFromInt(bytes[at])) / 255,
-        .u16 => @as(f32, @floatFromInt(std.mem.readInt(u16, bytes[at..][0..2], builtin.cpu.arch.endian()))) / 65535,
-        .f32 => @bitCast(std.mem.readInt(u32, bytes[at..][0..4], builtin.cpu.arch.endian())),
+        .u16 => @as(f32, @floatFromInt(std.mem.readInt(u16, bytes[at..][0..2], native_endian))) / 65535,
+        .f32 => @bitCast(std.mem.readInt(u32, bytes[at..][0..4], native_endian)),
     };
 }
 
@@ -238,7 +238,7 @@ inline fn store(comptime f: PixelFormat, bytes: []u8, pixel: usize, channel: u2,
     const at = (pixel * f.channelCount() + channel) * f.bytesPerSample();
     switch (comptime f.sample()) {
         .u8 => bytes[at] = @intCast(narrow(v)),
-        .u16 => std.mem.writeInt(u16, bytes[at..][0..2], v, builtin.cpu.arch.endian()),
+        .u16 => std.mem.writeInt(u16, bytes[at..][0..2], v, native_endian),
         .f32 => unreachable,
     }
 }
@@ -247,8 +247,8 @@ inline fn storeFloat(comptime f: PixelFormat, bytes: []u8, pixel: usize, channel
     const at = (pixel * f.channelCount() + channel) * f.bytesPerSample();
     switch (comptime f.sample()) {
         .u8 => bytes[at] = @intCast(quantize(v, 255)),
-        .u16 => std.mem.writeInt(u16, bytes[at..][0..2], @intCast(quantize(v, 65535)), builtin.cpu.arch.endian()),
-        .f32 => std.mem.writeInt(u32, bytes[at..][0..4], @bitCast(v), builtin.cpu.arch.endian()),
+        .u16 => std.mem.writeInt(u16, bytes[at..][0..2], @intCast(quantize(v, 65535)), native_endian),
+        .f32 => std.mem.writeInt(u32, bytes[at..][0..4], @bitCast(v), native_endian),
     }
 }
 
@@ -472,14 +472,12 @@ fn disjoint(a: []const u8, b: []const u8) bool {
     return @intFromPtr(a.ptr) >= @intFromPtr(b.ptr) + b.len or @intFromPtr(b.ptr) >= @intFromPtr(a.ptr) + a.len;
 }
 
-/// Blocks of pixels, then the tail as one more block. `K.block(l, o, i)`
-/// converts `l` pixels, for `l` of `K.wide` and `K.narrow`: wide blocks
-/// once there are that many pixels (stores of whole cache lines where the
-/// format allows), narrow ones below that. Every kernel works pixel by
+/// Blocks of `K.pixels` pixels, then the tail as one more block.
+/// `K.block(l, o, i)` converts `l` pixels. Every kernel works pixel by
 /// pixel, so the tail's block may overlap the last one: it writes the same
 /// bytes again. When the buffers overlap, or there is no whole block, the
-/// narrow blocks run alone and the tail goes through a padded copy
-/// instead, which reads no byte this call wrote.
+/// blocks run alone and the tail goes through a padded copy instead, which
+/// reads no byte this call wrote.
 fn blocks(
     comptime K: type,
     comptime dst: PixelFormat,
@@ -490,49 +488,22 @@ fn blocks(
 ) void {
     const db = comptime dst.bytesPerPixel();
     const sb = comptime src.bytesPerPixel();
-    if (n >= K.narrow and disjoint(out, in)) {
-        if (K.wide != K.narrow and n >= K.wide + 64) {
-            // Wide blocks from the first pixel whose output starts a cache
-            // line, so their stores split none; narrow ones before it.
-            const k = lineStart(db, @intFromPtr(out.ptr));
-            if (k >= K.narrow) {
-                overlapped(db, sb, K.narrow, out[0 .. k * db], in[0 .. k * sb], k, K.block);
-            } else if (k != 0) {
-                @call(.always_inline, K.block, .{ K.narrow, out[0 .. K.narrow * db], in[0 .. K.narrow * sb] });
-            }
-            overlapped(db, sb, K.wide, out[k * db ..], in[k * sb ..], n - k, K.block);
-        } else if (K.wide != K.narrow and n >= K.wide) {
-            overlapped(db, sb, K.wide, out, in, n, K.block);
-        } else {
-            overlapped(db, sb, K.narrow, out, in, n, K.block);
-        }
+    const l = K.pixels;
+    if (n >= l and disjoint(out, in)) {
+        overlapped(db, sb, l, out, in, n, K.block);
         return;
     }
-    const full = n / K.narrow * K.narrow;
+    const full = n / l * l;
     var i: usize = 0;
-    while (i < full) : (i += K.narrow) {
-        const o = out[i * db ..][0 .. K.narrow * db];
-        @call(.always_inline, K.block, .{ K.narrow, o, in[i * sb ..][0 .. K.narrow * sb] });
+    while (i < full) : (i += l) {
+        const o = out[i * db ..][0 .. l * db];
+        @call(.always_inline, K.block, .{ l, o, in[i * sb ..][0 .. l * sb] });
     }
     const m = n - full;
     if (m != 0) {
         const o = out[full * db ..][0 .. m * db];
-        @call(.never_inline, padded, .{ db, sb, K.narrow, o, in[full * sb ..][0 .. m * sb], K.block });
+        @call(.never_inline, padded, .{ db, sb, l, o, in[full * sb ..][0 .. m * sb], K.block });
     }
-}
-
-/// The first pixel of `db` bytes from `addr` on whose bytes start a
-/// 64-byte line, or 0 when no pixel's do.
-fn lineStart(comptime db: usize, addr: usize) usize {
-    const tz = comptime @ctz(db);
-    const mask = (64 >> tz) - 1;
-    // The inverse of `db`'s odd factor modulo 64 >> tz.
-    const inv = comptime for (1..64) |x| {
-        if ((x * (db >> tz)) & mask == 1) break x;
-    } else unreachable;
-    const need = (0 -% addr) & 63;
-    if (need & ((1 << tz) - 1) != 0) return 0;
-    return ((need >> tz) * inv) & mask;
 }
 
 /// `blocks`'s blocks of `l` pixels over disjoint buffers holding at least
@@ -579,24 +550,29 @@ fn Swap4(comptime T: type) type {
     return struct {
         // 32-byte blocks: on this measure's AVX-512 host, 64-byte ones lost
         // 10% on images past the cache.
-        const wide = 8 / @sizeOf(T);
-        const narrow = 8 / @sizeOf(T);
+        const pixels = 8 / @sizeOf(T);
         const f: PixelFormat = if (T == u8) .rgba8 else .rgba16;
         const g: PixelFormat = if (T == u8) .bgra8 else .bgra16;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), g, f, out, in, n);
         }
         fn block(comptime l: usize, o: *[l * f.bytesPerPixel()]u8, i: *const [l * f.bytesPerPixel()]u8) void {
-            // A shuffle within each pixel (pshufb, tbl).
+            // A byte shuffle within each pixel (pshufb, tbl), each sample's
+            // bytes moving together. Zig 0.17 lowers a @bitCast of the bytes
+            // to @Vector(l * 4, u16) with shifts and inserts
+            // (docs/slop/results/convert-swap16-20261105.md).
+            const z = @sizeOf(T);
             const mask = comptime m: {
-                var m: [l * 4]i32 = undefined;
+                var m: [l * 4 * z]i32 = undefined;
                 for (0..l) |p| {
-                    for (0..4) |ch| m[p * 4 + ch] = p * 4 + (if (ch < 3) 2 - ch else ch);
+                    for (0..4) |ch| for (0..z) |b| {
+                        m[(p * 4 + ch) * z + b] = (p * 4 + (if (ch < 3) 2 - ch else ch)) * z + b;
+                    };
                 }
                 break :m m;
             };
-            const v: @Vector(l * 4, T) = @bitCast(i.*);
-            o.* = @bitCast(@shuffle(T, v, undefined, mask));
+            const v: @Vector(l * 4 * z, u8) = i.*;
+            o.* = @shuffle(u8, v, undefined, mask);
         }
     };
 }
@@ -604,26 +580,29 @@ fn Swap4(comptime T: type) type {
 /// RGB and BGR, either way.
 fn Swap3(comptime T: type) type {
     return struct {
-        // Wide blocks are 192 bytes: whole 64-byte stores, where 48-byte
-        // blocks split every other store across cache lines.
-        const wide = 64 / @sizeOf(T);
-        const narrow = 16;
+        // 16-pixel blocks, 48 bytes of 8-bit samples. Under Zig 0.17, a
+        // 192-byte shuffle lowers to one byte at a time: 36 KB of code per
+        // sample type, at 20 MP/s (docs/slop/results/convert-swap3-20261105.md).
+        const pixels = 16;
         const f: PixelFormat = if (T == u8) .rgb8 else .rgb16;
         const g: PixelFormat = if (T == u8) .bgr8 else .bgr16;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), g, f, out, in, n);
         }
         fn block(comptime l: usize, o: *[l * f.bytesPerPixel()]u8, i: *const [l * f.bytesPerPixel()]u8) void {
+            // A byte shuffle, as in Swap4.
+            const z = @sizeOf(T);
             const mask = comptime m: {
-                @setEvalBranchQuota(100_000);
-                var m: [l * 3]i32 = undefined;
+                var m: [l * 3 * z]i32 = undefined;
                 for (0..l) |p| {
-                    for (0..3) |ch| m[p * 3 + ch] = p * 3 + (2 - ch);
+                    for (0..3) |ch| for (0..z) |b| {
+                        m[(p * 3 + ch) * z + b] = (p * 3 + (2 - ch)) * z + b;
+                    };
                 }
                 break :m m;
             };
-            const v: @Vector(l * 3, T) = @bitCast(i.*);
-            o.* = @bitCast(@shuffle(T, v, undefined, mask));
+            const v: @Vector(l * 3 * z, u8) = i.*;
+            o.* = @shuffle(u8, v, undefined, mask);
         }
     };
 }
@@ -631,8 +610,7 @@ fn Swap3(comptime T: type) type {
 /// RGB or BGR to RGBA or BGRA, opaque.
 fn Expand3(comptime swap: bool) type {
     return struct {
-        const wide = 16;
-        const narrow = 16;
+        const pixels = 16;
         const dst: PixelFormat = if (swap) .bgra8 else .rgba8;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), dst, .rgb8, out, in, n);
@@ -667,8 +645,7 @@ fn Expand3(comptime swap: bool) type {
 /// RGBA or BGRA to RGB or BGR, dropping straight alpha.
 fn Drop4(comptime swap: bool) type {
     return struct {
-        const wide = 16;
-        const narrow = 16;
+        const pixels = 16;
         const dst: PixelFormat = if (swap) .bgr8 else .rgb8;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), dst, .rgba8, out, in, n);
@@ -690,8 +667,7 @@ fn Drop4(comptime swap: bool) type {
 /// Straight RGBA to premultiplied RGBA or BGRA.
 fn Premultiply(comptime swap: bool) type {
     return struct {
-        const wide = 16;
-        const narrow = 16;
+        const pixels = 16;
         const dst: PixelFormat = if (swap) .bgra8_premul else .rgba8_premul;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), dst, .rgba8, out, in, n);
@@ -727,8 +703,7 @@ fn Premultiply(comptime swap: bool) type {
 /// Gray to RGB, RGBA, or BGRA (the same bytes), opaque.
 fn GrayTo(comptime count: usize) type {
     return struct {
-        const wide = 16;
-        const narrow = 16;
+        const pixels = 16;
         const dst: PixelFormat = if (count == 3) .rgb8 else .rgba8;
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), dst, .gray8, out, in, n);
@@ -762,8 +737,7 @@ fn GrayTo(comptime count: usize) type {
 /// every product of two bytes (the test checks all of them).
 fn CmykTo(comptime dst: PixelFormat) type {
     return struct {
-        const wide = 16;
-        const narrow = 16;
+        const pixels = 16;
         const count = dst.channelCount();
         fn run(out: []u8, in: []const u8, n: usize) void {
             blocks(@This(), dst, .cmyk8, out, in, n);
@@ -772,9 +746,7 @@ fn CmykTo(comptime dst: PixelFormat) type {
             // A pixel to a 32-bit lane, C in the low byte: lane-wise
             // arithmetic, no shuffle but the one dropping alpha.
             const V = @Vector(l, u32);
-            const little = comptime builtin.cpu.arch.endian() == .little;
-            const raw: V = @bitCast(i.*);
-            const px = if (little) raw else @byteSwap(raw);
+            const px: V = @bitCast(i.*);
             const full: V = @splat(255);
             const black = px >> @splat(24);
             const c = comptime dst.channels();
@@ -784,7 +756,7 @@ fn CmykTo(comptime dst: PixelFormat) type {
                 const t = ink * black + @as(V, @splat(128));
                 rgba |= ((t + (t >> @splat(8))) >> @splat(8)) << @splat(8 * @as(u5, at));
             }
-            const bytes: @Vector(l * 4, u8) = @bitCast(if (little) rgba else @byteSwap(rgba));
+            const bytes: @Vector(l * 4, u8) = @bitCast(rgba);
             if (count == 4) {
                 o.* = bytes;
             } else {
@@ -808,19 +780,19 @@ fn narrowAll(dst: []u8, src: []const u8, n: usize) void {
     const count = dst.len;
     var i: usize = 0;
     while (i + lanes <= count) : (i += lanes) {
-        const v: @Vector(lanes, u16) = @bitCast(src[2 * i ..][0 .. 2 * lanes].*);
+        const v: @Vector(lanes, u16) = std.mem.bytesToValue([lanes]u16, src[2 * i ..][0 .. 2 * lanes]);
         const p: @Vector(lanes, u8) = @intCast(v >> @splat(8));
         dst[i..][0..lanes].* = p;
     }
     if (i == count) return;
     // The tail as one more vector ending at the last sample, as in `blocks`.
     if (i != 0 and disjoint(dst, src)) {
-        const v: @Vector(lanes, u16) = @bitCast(src[2 * (count - lanes) ..][0 .. 2 * lanes].*);
+        const v: @Vector(lanes, u16) = std.mem.bytesToValue([lanes]u16, src[2 * (count - lanes) ..][0 .. 2 * lanes]);
         dst[count - lanes ..][0..lanes].* = @as(@Vector(lanes, u8), @intCast(v >> @splat(8)));
         return;
     }
     while (i < count) : (i += 1) {
-        dst[i] = @intCast(narrow(std.mem.readInt(u16, src[2 * i ..][0..2], builtin.cpu.arch.endian())));
+        dst[i] = @intCast(narrow(std.mem.readInt(u16, src[2 * i ..][0..2], native_endian)));
     }
 }
 
@@ -841,7 +813,7 @@ fn widenAll(dst: []u8, src: []const u8, n: usize) void {
         return;
     }
     while (i < count) : (i += 1) {
-        std.mem.writeInt(u16, dst[2 * i ..][0..2], @as(u16, src[i]) * 257, builtin.cpu.arch.endian());
+        std.mem.writeInt(u16, dst[2 * i ..][0..2], @as(u16, src[i]) * 257, native_endian);
     }
 }
 
@@ -862,7 +834,7 @@ fn FloatAll(comptime T: type, comptime to_float: bool) type {
             // The tail as one more vector ending at the last sample, as in
             // `blocks`.
             if (i != 0 and disjoint(dst, src)) return step(dst, src, count - lanes);
-            const e = builtin.cpu.arch.endian();
+            const e = native_endian;
             while (i < count) : (i += 1) {
                 if (to_float) {
                     const v: f32 = @floatFromInt(std.mem.readInt(T, src[t * i ..][0..t], e));
@@ -876,16 +848,16 @@ fn FloatAll(comptime T: type, comptime to_float: bool) type {
 
         inline fn step(dst: []u8, src: []const u8, i: usize) void {
             if (to_float) {
-                const v: @Vector(lanes, T) = @bitCast(src[t * i ..][0 .. t * lanes].*);
+                const v: @Vector(lanes, T) = std.mem.bytesToValue([lanes]T, src[t * i ..][0 .. t * lanes]);
                 const f: @Vector(lanes, f32) = @floatFromInt(v);
-                dst[4 * i ..][0 .. 4 * lanes].* = @bitCast(f / max);
+                dst[4 * i ..][0 .. 4 * lanes].* = std.mem.toBytes(@as([lanes]f32, f / max));
             } else {
                 // `quantize`: NaN and nothing above 0 to 0, 1 and up to max.
-                const v: @Vector(lanes, f32) = @bitCast(src[4 * i ..][0 .. 4 * lanes].*);
+                const v: @Vector(lanes, f32) = std.mem.bytesToValue([lanes]f32, src[4 * i ..][0 .. 4 * lanes]);
                 const zero: @Vector(lanes, f32) = @splat(0);
                 const c = @min(@select(f32, v > zero, v, zero), @as(@Vector(lanes, f32), @splat(1)));
                 const q: @Vector(lanes, T) = @intFromFloat(@round(c * max));
-                dst[t * i ..][0 .. t * lanes].* = @bitCast(q);
+                dst[t * i ..][0 .. t * lanes].* = std.mem.toBytes(@as([lanes]T, q));
             }
         }
     };
@@ -904,7 +876,7 @@ fn fill(random: std.Random, bytes: []u8, f: PixelFormat) void {
             3 => 1.5,
             else => random.float(f32),
         };
-        std.mem.writeInt(u32, bytes[i..][0..4], @bitCast(v), builtin.cpu.arch.endian());
+        std.mem.writeInt(u32, bytes[i..][0..4], @bitCast(v), native_endian);
     }
 }
 

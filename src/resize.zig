@@ -777,7 +777,7 @@ pub const Resizer = struct {
     }
 };
 
-const native = builtin.cpu.arch.endian();
+const native = builtin.target.cpu.arch.endian();
 
 /// `bytes` as floats; its address is a multiple of 64.
 fn floats(bytes: []u8) []f32 {
@@ -1554,7 +1554,7 @@ pub fn orient(dst: PixelBuffer, src: PixelBuffer, orientation: Orientation) Orie
     try dst.check();
     try src.check();
     if (dst.format != src.format) return error.FormatMismatch;
-    const swap = @intFromEnum(orientation) >= @intFromEnum(Orientation.left_top);
+    const swap = @backingInt(orientation) >= @backingInt(Orientation.left_top);
     const w = if (swap) src.height else src.width;
     const h = if (swap) src.width else src.height;
     if (dst.width != w or dst.height != h) return error.SizeMismatch;
@@ -1721,7 +1721,7 @@ test "flat images stay flat, and the same size is a copy" {
 test "straight alpha is filtered premultiplied" {
     // Opaque blue beside transparent red: halving keeps blue, at half
     // alpha, where filtering the stored values would give purple.
-    const src = [_]u8{ 0, 0, 255, 255, 255, 0, 0, 0 } ** 2;
+    const src: [16]u8 = std.simd.repeat(16, [_]u8{ 0, 0, 255, 255, 255, 0, 0, 0 });
     var dst: [4]u8 = undefined;
     try testResize(&dst, .rgba8, 1, 1, &src, .rgba8, 2, 2, .{ .filter = .box });
     try testing.expectEqualSlices(u8, &.{ 0, 0, 255, 128 }, &dst);
@@ -1819,7 +1819,7 @@ test "orient applies each EXIF orientation" {
     };
     for (cases) |c| {
         var out: [6]u8 = undefined;
-        const swap = @intFromEnum(c[0]) >= @intFromEnum(Orientation.left_top);
+        const swap = @backingInt(c[0]) >= @backingInt(Orientation.left_top);
         const dst = try PixelBuffer.init(&out, .gray8, if (swap) 2 else 3, if (swap) 3 else 2);
         try orient(dst, src, c[0]);
         try testing.expectEqualSlices(u8, c[1], &out);

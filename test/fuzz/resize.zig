@@ -190,7 +190,7 @@ pub fn Decoder(comptime mode: Mode) type {
 /// `orient` puts the source's first pixel in the corner `o` names, and
 /// the inverse orientation brings the source back.
 fn checkOrient(src: PixelBuffer, o: image.Orientation) !void {
-    const swap = @intFromEnum(o) >= @intFromEnum(image.Orientation.left_top);
+    const swap = @backingInt(o) >= @backingInt(image.Orientation.left_top);
     const w = if (swap) src.height else src.width;
     const h = if (swap) src.width else src.height;
     const turned = PixelBuffer.init(dst_buf[1][0..src.pixels.len], src.format, w, h) catch unreachable;
@@ -300,7 +300,7 @@ pub fn check(input: []const u8, choice: u64) !void {
     if (y != dh or r.take(streamed.row(0))) return error.StreamDiffers;
     if (!std.mem.eql(u8, dst.pixels, streamed.pixels)) return error.StreamDiffers;
 
-    try checkOrient(src, @enumFromInt(@as(u3, @truncate(choice >> 32))));
+    try checkOrient(src, @fromBackingInt(@intCast(@as(u3, @truncate(choice >> 32)))));
 
     if (sf != df) return;
     const bpp = sf.bytesPerPixel();

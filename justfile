@@ -40,13 +40,29 @@ cache-guard:
 [group("test")]
 test: cache-guard
     zig build test --summary all
-    zig build test -Doptimize=ReleaseSafe --summary all
+    zig build test -Doptimize=safe --summary all
     # The unit tests in ReleaseFast too, which leaves `undefined` memory as it
     # was where Debug and ReleaseSafe write 0xaa over it: only there does a
     # result that reads memory never set (an encoder's table left uncleared)
     # vary. Built after ReleaseSafe, not beside it, so one build's compilers
     # run at a time (docs/slop/results/test-memory-20261102.md).
-    zig build test-unit -Doptimize=ReleaseFast --summary all
+    zig build test-unit -Doptimize=fast --summary all
+
+[doc("Unit tests, the guide's examples, and each fuzz target over its seeds in ReleaseSafe, built for baseline x86-64 and for x86-64-v3, on an x86-64 host")]
+[group("test")]
+test-cpu: cache-guard
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # A host with AVX-512 takes other vector paths than one without, so a
+    # codegen bug in the paths without it passes on such a host. Zig
+    # 0.17.0's signed-to-unsigned vector @intCast did, fixed in 0.17.1
+    # (docs/slop/results/zig017-20261104.md).
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "test-cpu: not an x86-64 host, skipped" >&2
+        exit 0
+    fi
+    zig build test -Doptimize=safe -Dcpu=baseline --summary all
+    zig build test -Doptimize=safe -Dcpu=x86_64_v3 --summary all
 
 [doc("Unit tests on a big-endian target, s390x, under qemu")]
 [group("test")]
@@ -98,7 +114,7 @@ corpus-sums *DIRS:
 [doc("Run every fuzz target (or TARGETS) for SECONDS in all, or SECONDS each when written N/target (such as 60/target), ReleaseSafe; findings go to zig-out/fuzz/")]
 [group("fuzz")]
 fuzz SECONDS="600" SEED="" *TARGETS: cache-guard
-    zig build fuzz -Doptimize=ReleaseSafe
+    zig build fuzz -Doptimize=safe
     zig-out/bin/fuzz run {{ TARGETS }} \
         {{ if SECONDS =~ '/target$' { "--seconds-each " + trim_end_match(SECONDS, "/target") } else { "--seconds " + SECONDS } }} \
         {{ if SEED == "" { "" } else { "--seed " + SEED } }}
@@ -112,11 +128,11 @@ fuzz-zig N="1M": cache-guard
     # that count for the exit code, so `zig build --fuzz=N` exits 0 after a
     # target error or a crash (baskingspot/testingx#9). Judge the test
     # runner's report instead: it prints one of the strings below only on a
-    # finding. Zig 0.16 exits nonzero, so a finding fails the step either way.
+    # finding.
     log=zig-out/fuzz/zig-build.log
     mkdir -p zig-out/fuzz
     status=0
-    zig build fuzz-zig -Doptimize=ReleaseSafe --fuzz={{ N }} 2>&1 | tee "$log" || status=$?
+    zig build fuzz-zig -Doptimize=safe --fuzz={{ N }} 2>&1 | tee "$log" || status=$?
     if grep -qF -e 'failed with error.' -e 'terminated with signal' -e 'input saved to' "$log"; then
         echo "fuzz-zig: the fuzzer reported a failure; its report is in $log" >&2
         exit 1
@@ -189,7 +205,7 @@ oracle N="100000" SEED="1" *FORMATS: cache-guard
     set -euo pipefail
     # The C oracle builds while Zig builds the comparison.
     just oracle-build &
-    zig build oracle -Doptimize=ReleaseSafe
+    zig build oracle -Doptimize=safe
     wait $!
     zig-out/bin/oracle-compare {{ N }} {{ SEED }} {{ FORMATS }}
 
@@ -419,6 +435,6 @@ api:
 doc-deploy: doc
     wrangler deploy
 
-[doc("Everything CI runs: the tests, the big-endian tests, lint, the oracle comparison, and the docs build")]
+[doc("Everything CI runs: the tests, the tests built for older x86-64 CPUs, the big-endian tests, lint, the oracle comparison, and the docs build")]
 [group("ci")]
-ci: test test-be lint oracle-ci doc
+ci: test test-cpu test-be lint oracle-ci doc
