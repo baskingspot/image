@@ -79,8 +79,9 @@ format follows):
   `background`, and `Metadata`. Then `decodeFrame(dst: PixelBuffer, work)`
   writes the next frame into the caller's buffer, in any pixel format, and
   returns its `Frame` (region, duration in flicks, disposal, blend), or null
-  when there are no more. Errors are sticky: after one, every call returns
-  it.
+  when there are no more. Stream errors are sticky: after one, every call
+  returns it. A short pixel or work buffer does not consume the frame:
+  retry with the required space on the same decoder.
 - Input is pulled from a `std.Io.Reader` whose buffer holds at least
   `image.min_buffer_len` (64) bytes; decoders read forward and never seek
   on their own (decision 1); formats that store offsets (ICO, TIFF) go back

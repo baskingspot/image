@@ -7,6 +7,8 @@
 //! - not crash, trip a safety check, or hang (the driver catches those);
 //! - report a config within the limits it was given, and fail with
 //!   `ImageTooLarge` when the pixel limit is one below the image;
+//! - keep the config stable through the last frame and trailer, except
+//!   for JPEG XL's ICC profile and metadata boxes as they arrive;
 //! - give the same frames, pixels, and error through a reader that hands
 //!   over a few bytes at a time as through one holding the whole input;
 //! - write, in any pixel format, its native-format pixels converted by
@@ -16,7 +18,7 @@
 //!   floats instead, when its native format is not float, and its target
 //!   checks those);
 //! - refuse a pixel buffer one byte short and work memory one byte short
-//!   with an error, writing nothing out of bounds;
+//!   with an error, then give the same frame on retry with both full;
 //! - where it has `decodeFrameConfig`, return from `decodeFrame` the frame
 //!   that announced, or null where it announced null, and fail with the
 //!   error it announced (`announced`); and decode the same frames, pixels,
@@ -47,9 +49,12 @@ pub const Finding = error{
     LimitIgnored,
     ChunkedDiffers,
     FormatDiffers,
+    ConfigChanged,
     UndersizeAccepted,
+    RetryDiffers,
     TooManyFrames,
     EncodeFailed,
+    WriteFailureIgnored,
     RoundTripDiffers,
     ChunkedWriterDiffers,
     FrameConfigDiffers,
@@ -65,21 +70,14 @@ const Result = struct {
     err: ?anyerror = null,
 
     fn eql(a: *const Result, b: *const Result) bool {
-        if (a.count != b.count or errorCode(a.err) != errorCode(b.err)) return false;
+        // Zig 0.17.1's x86_64 Debug backend miscompiles `!=` on two optional errors.
+        if (a.count != b.count or !std.meta.eql(a.err, b.err)) return false;
         for (a.frames[0..a.count], b.frames[0..b.count]) |x, y| {
             if (!std.meta.eql(x, y)) return false;
         }
         return true;
     }
 };
-
-/// An optional error as an integer, 0 for none, so two can be compared
-/// without `==` on `?anyerror`: Zig 0.16's x86_64 backend, Debug's default,
-/// compares two of those by a non-null flag byte they do not have, reading
-/// past each value, so equal errors can compare unequal.
-fn errorCode(err: ?anyerror) u16 {
-    return if (err) |e| @intFromError(e) else 0;
-}
 
 test "Result.eql" {
     const truncated: Result = .{ .err = error.Truncated };
@@ -166,19 +164,34 @@ fn decodeAll(
 ) Finding!Result {
     var result: Result = .{};
     var d = open(D, reader, seeker, limits);
-    _ = d.decodeConfig() catch |e| {
+    var expected = d.decodeConfig() catch |e| {
         result.err = e;
         return result;
     };
+    if (!std.meta.eql(config, expected)) return error.ConfigChanged;
     const dst = PixelBuffer.init(pixels, format, config.width, config.height) catch unreachable;
     @memset(pixels[0 .. PixelBuffer.len(format, config.width, config.height) orelse unreachable], 0);
     while (true) {
         const work = work_buffer[0..config.work_len];
         const step: anyerror!?image.Frame = if (announce) try announced(D, &d, dst, work) else d.decodeFrame(dst, work);
-        const frame = step catch |e| {
+        const next = step catch |e| {
             result.err = e;
             return result;
-        } orelse return result;
+        };
+        if (announce) {
+            const again = d.decodeConfig() catch return error.ConfigChanged;
+            if (D == image.jxl.Decoder) {
+                // The ICC profile needs work memory. Boxes can follow or
+                // interrupt the codestream. Metadata can appear only once.
+                const m = &expected.metadata;
+                if (m.icc == null) m.icc = again.metadata.icc;
+                if (m.exif == null) m.exif = again.metadata.exif;
+                if (m.xmp == null) m.xmp = again.metadata.xmp;
+                if (again.metadata.jpeg_reconstruction) m.jpeg_reconstruction = true;
+            }
+            if (!std.meta.eql(expected, again)) return error.ConfigChanged;
+        }
+        const frame = next orelse return result;
         if (result.count == limits.max_frames) return error.TooManyFrames;
         var hash: u64 = 0;
         if (convert_to) |to| {
@@ -198,11 +211,12 @@ fn decodeAll(
 /// A toy one-frame format for testing `announced`: "T", the width and
 /// height as bytes, then gray pixels. `lie` makes `decodeFrameConfig`
 /// announce a wider frame or an error for a width of 3, lose a frame on
-/// a second peek, ignore the frame limit, or change the pixels `decodeFrame` writes.
+/// a second peek or a failed write, change the config, ignore the frame
+/// limit, or change the pixels `decodeFrame` writes.
 /// `floats` and `float_direct` write a float
 /// format other than by converting the native pixels, the latter
 /// declaring so.
-fn FrameToy(comptime lie: enum { none, frame, err, repeat, endless, pixels, floats, float_direct }) type {
+fn FrameToy(comptime lie: enum { none, frame, err, peek, config, retry, endless, pixels, floats, float_direct }) type {
     return struct {
         const Self = @This();
         pub const Options = image.DecodeOptions;
@@ -238,7 +252,7 @@ fn FrameToy(comptime lie: enum { none, frame, err, repeat, endless, pixels, floa
             const c = try d.decodeConfig();
             if (d.done) return null;
             if (lie == .err and c.width == 3) return error.Truncated;
-            if (lie == .repeat and d.peeked) return null;
+            if (lie == .peek and d.peeked) return null;
             d.peeked = true;
             return .{
                 .index = 0,
@@ -255,6 +269,9 @@ fn FrameToy(comptime lie: enum { none, frame, err, repeat, endless, pixels, floa
         pub fn decodeFrame(d: *Self, dst: PixelBuffer, _: []u8) !?image.Frame {
             const c = try d.decodeConfig();
             if (d.done) return null;
+            errdefer if (lie == .retry) {
+                d.done = true;
+            };
             try dst.check();
             const conv: image.convert.Converter = .init(dst.format, .gray8);
             var row: [255]u8 = undefined;
@@ -267,6 +284,7 @@ fn FrameToy(comptime lie: enum { none, frame, err, repeat, endless, pixels, floa
                     floats[0] += 1.0 / 1024.0;
                 }
             }
+            if (lie == .config) d.config.?.is_opaque = true;
             d.done = lie != .endless;
             return .{
                 .index = 0,
@@ -290,7 +308,9 @@ test announced {
     for (0..file.len + 1) |n| try checkDecoder(FrameToy(.none), file[0..n], n);
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.frame), file, 0));
     try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.err), file, 0));
-    try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.repeat), file, 0));
+    try std.testing.expectError(error.FrameConfigDiffers, checkDecoder(FrameToy(.peek), file, 0));
+    try std.testing.expectError(error.ConfigChanged, checkDecoder(FrameToy(.config), file, 0));
+    try std.testing.expectError(error.RetryDiffers, checkDecoder(FrameToy(.retry), file, 0));
     const over = "T\x01\x01" ++ @as([limits.max_frames + 1]u8, @splat('x'));
     try checkDecoder(FrameToy(.endless), over[0 .. over.len - 1], 0);
     try std.testing.expectError(error.TooManyFrames, checkDecoder(FrameToy(.endless), over, 0));
@@ -536,27 +556,29 @@ fn checkReading(comptime D: type, input: []const u8, choice: u64, comptime seeki
         other.sample() == .f32 and native.sample() != .f32;
     if (replaced and !own_floats and !converted.eql(&direct)) return error.FormatDiffers;
 
-    // Buffers one byte short.
-    if (pixel_count > 0) {
-        fixed = .fixed(input);
-        var short = open(D, &fixed, fixed_seeker, limits);
-        const len = PixelBuffer.len(native, config.width, config.height).?;
-        const dst: PixelBuffer = .{
-            .pixels = buffers[0][0 .. len - 1],
-            .format = native,
-            .width = config.width,
-            .height = config.height,
-            .stride = len / config.height,
-        };
-        if (short.decodeFrame(dst, work_buffer[0..config.work_len])) |_| return error.UndersizeAccepted else |_| {}
+    // A buffer one byte short must not consume the first frame.
+    fixed = .fixed(input);
+    var retry = open(D, &fixed, fixed_seeker, limits);
+    const len = PixelBuffer.len(native, config.width, config.height).?;
+    const dst = PixelBuffer.init(buffers[0][0..len], native, config.width, config.height) catch unreachable;
+    const work = work_buffer[0..config.work_len];
+    if (len > 0) {
+        var short = dst;
+        short.pixels = dst.pixels[0 .. len - 1];
+        if (retry.decodeFrame(short, work)) |_| return error.UndersizeAccepted else |e| {
+            if (want.count > 0 and e != error.BufferTooSmall) return error.RetryDiffers;
+        }
     }
-    if (config.work_len > 0 and want.count > 0) {
-        fixed = .fixed(input);
-        var short = open(D, &fixed, fixed_seeker, limits);
-        const dst = PixelBuffer.init(&buffers[0], native, config.width, config.height) catch unreachable;
-        const work = work_buffer[0 .. config.work_len - 1];
-        if (short.decodeFrame(dst, work)) |_| return error.UndersizeAccepted else |_| {}
+    if (want.count == 0) return;
+    if (work.len > 0) {
+        if (retry.decodeFrame(dst, work[0 .. work.len - 1])) |_| return error.UndersizeAccepted else |e| {
+            if (e != error.WorkTooSmall) return error.RetryDiffers;
+        }
     }
+    @memset(dst.pixels, 0);
+    const first = (retry.decodeFrame(dst, work) catch return error.RetryDiffers) orelse return error.RetryDiffers;
+    if (!std.meta.eql(first, want.frames[0].frame) or
+        std.hash.Wyhash.hash(0, dst.pixels) != want.frames[0].hash) return error.RetryDiffers;
 }
 
 pub const Corpus = struct {
@@ -796,8 +818,8 @@ pub fn checkEncoder(comptime F: type, input: []const u8, choice: u64) !void {
 /// - accept the image in any pixel format, given `workLen` bytes of work
 ///   memory, and refuse one byte less with `WorkTooSmall`;
 /// - write the same bytes through a writer that drains every few bytes as
-///   into one buffer;
-/// - write a file our decoder reads back, in its native format, as the
+///   into one buffer, and propagate a write failure;
+/// - write exactly one frame our decoder reads back, in its native format, as the
 ///   source converted to that format by `image.convert` (and then by
 ///   `check.expect`, when set).
 pub fn checkEncoderWith(comptime F: type, comptime check: EncoderCheck, input: []const u8, choice: u64) !void {
@@ -824,6 +846,16 @@ pub fn checkEncoderWith(comptime F: type, comptime check: EncoderCheck, input: [
     var w: Io.Writer = .fixed(&encoded[0]);
     F.encode(&w, src, options, work_buffer[0..work_len]) catch return error.EncodeFailed;
     const file = w.buffered();
+    if (file.len == 0) return error.EncodeFailed;
+    // Sample cuts throughout the file, then reuse the same work memory
+    // for the successful short-drain encode below.
+    if (choice >> 8 & 7 == 0) {
+        const cut = (choice >> 11) % file.len;
+        var failing: Io.Writer = .fixed(encoded[1][0..cut]);
+        if (F.encode(&failing, src, options, work_buffer[0..work_len])) |_| {
+            return error.WriteFailureIgnored;
+        } else |e| if (e != error.WriteFailed) return error.WriteFailureIgnored;
+    }
     if (work_len > 0) {
         var short: Io.Writer = .fixed(&encoded[1]);
         const work = work_buffer[0 .. work_len - 1];
@@ -844,7 +876,9 @@ pub fn checkEncoderWith(comptime F: type, comptime check: EncoderCheck, input: [
     if (config.width != width or config.height != height) return error.RoundTripDiffers;
     const native_len = PixelBuffer.len(config.native, width, height).?;
     const got = PixelBuffer.init(buffers[0][0..native_len], config.native, width, height) catch unreachable;
-    _ = d.decodeFrame(got, work_buffer[0..config.work_len]) catch return error.RoundTripDiffers;
+    const work = work_buffer[0..config.work_len];
+    _ = (d.decodeFrame(got, work) catch return error.RoundTripDiffers) orelse return error.RoundTripDiffers;
+    if ((d.decodeFrame(got, work) catch return error.RoundTripDiffers) != null) return error.RoundTripDiffers;
     const want = PixelBuffer.init(buffers[1][0..native_len], config.native, width, height) catch unreachable;
     image.convert.convertBuffer(want, src) catch unreachable;
     if (check.expect) |expect| expect(want, .{ .src = src, .got = got, .file = file });
@@ -947,6 +981,7 @@ const Toy = struct {
             };
         }
         fn decodeFrame(d: *Decoder, dst: PixelBuffer, _: []u8) !?image.Frame {
+            if (d.done) return null;
             for (0..dst.height) |y| try d.r.readSliceAll(dst.row(@intCast(y)));
             d.done = true;
             return .{
@@ -965,6 +1000,16 @@ const Toy = struct {
 };
 
 test checkEncoder {
+    const SwallowsFailure = struct {
+        const EncodeOptions = Toy.EncodeOptions;
+        const workLen = Toy.workLen;
+        const Decoder = Toy.Decoder;
+
+        fn encode(w: *Io.Writer, src: PixelBuffer, opts: EncodeOptions, work: []u8) image.EncodeError!void {
+            Toy.encode(w, src, opts, work) catch |e| if (e != error.WriteFailed) return e;
+        }
+    };
+    try std.testing.expectError(error.WriteFailureIgnored, checkEncoder(SwallowsFailure, "abc", 0));
     var prng: std.Random.DefaultPrng = .init(std.testing.random_seed);
     var input: [200]u8 = undefined;
     for (0..200) |i| {
@@ -1007,6 +1052,7 @@ const ToyThreshold = struct {
     }
     const Decoder = struct {
         r: *Io.Reader,
+        done: bool = false,
         const Options = image.DecodeOptions;
         fn init(r: *Io.Reader, _: Options) Decoder {
             return .{ .r = r };
@@ -1028,7 +1074,9 @@ const ToyThreshold = struct {
             };
         }
         fn decodeFrame(d: *Decoder, dst: PixelBuffer, _: []u8) !?image.Frame {
+            if (d.done) return null;
             for (0..dst.height) |y| try d.r.readSliceAll(dst.row(@intCast(y)));
+            d.done = true;
             return .{
                 .index = 0,
                 .x = 0,

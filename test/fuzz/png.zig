@@ -106,16 +106,8 @@ fn compareLax(input: []const u8) !void {
         if (lax.count < strict.count or !strict.same(&lax, strict.count)) return error.LaxDiffers;
         return;
     };
-    if (errorCode(lax.err) != errorCode(strict.err) or lax.count != strict.count or !strict.same(&lax, strict.count))
+    if (!std.meta.eql(lax.err, strict.err) or lax.count != strict.count or !strict.same(&lax, strict.count))
         return error.LaxDiffers;
-}
-
-/// An optional error as an integer, 0 for none: Zig 0.16's x86_64 backend
-/// (Debug's default) miscompiles `==` on two optional errors, reading a
-/// flag byte they do not have, so equal errors can compare unequal
-/// (harness.zig's `errorCode` has the same workaround).
-fn errorCode(err: ?image.png.Decoder.Error) u16 {
-    return if (err) |e| @intFromError(e) else 0;
 }
 
 /// Rewrites the CRC of every whole chunk after the signature.
