@@ -5,9 +5,10 @@
 //! Inputs run in a forked child that copies each input to memory shared
 //! with the parent before running it, so a crash, a safety panic, a hang,
 //! or a property violation is caught with the input that caused it. The
-//! child runs under an address-space limit, so unbounded memory is a crash
-//! too. A finding is written to `<out>/<target>/` as the input, a
-//! minimized input, and a description, and the driver exits 1.
+//! child and `repro` use the same address-space limit. A finding is written
+//! to `<out>/<target>/` as the input, a minimized input, and a description,
+//! and the driver exits 1. A failure while generating an input instead
+//! reports the child seed and iteration and leaves the child log in place.
 //!
 //! `--seconds N` is the whole run, split across the targets; `--seconds-each
 //! N` gives every target N seconds, however many there are.
@@ -36,10 +37,11 @@ const usage =
 ;
 
 const Shared = struct {
-    heartbeat: u64,
+    /// The attempted input count doubles as the child's heartbeat.
     inputs: u64,
     choice: u64,
-    len: u32,
+    /// Null while generating or mutating, before there is an input to replay.
+    len: ?u32,
     data: [max_input]u8,
 };
 
@@ -87,8 +89,10 @@ pub fn main(init: std.process.Init) !void {
     }
     if (std.mem.eql(u8, cmd, "repro")) {
         if (rest.len < 2) return fail();
-        const data = try std.Io.Dir.cwd().readFileAlloc(io, rest[1], gpa, .limited(max_input));
+        // readFileAlloc needs one more byte to observe EOF.
+        const data = try std.Io.Dir.cwd().readFileAlloc(io, rest[1], gpa, .limited(max_input + 1));
         const choice = if (rest.len > 2) try std.fmt.parseInt(u64, rest[2], 10) else 0;
+        limitMemory();
         inline for (targets.all) |T| {
             if (std.mem.eql(u8, rest[0], T.name)) {
                 T.check(data, choice) catch |e| {
@@ -121,6 +125,14 @@ fn fail() error{Usage} {
     return error.Usage;
 }
 
+fn limitMemory() void {
+    var current: linux.rlimit = undefined;
+    if (linux.errno(linux.getrlimit(.AS, &current)) != .SUCCESS) @panic("cannot read address-space limit");
+    if (current.cur <= memory_limit) return;
+    const limit: linux.rlimit = .{ .cur = memory_limit, .max = memory_limit };
+    if (linux.errno(linux.setrlimit(.AS, &limit)) != .SUCCESS) @panic("cannot limit address space");
+}
+
 fn dispatchRun(target_name: []const u8, seconds: u64, seed: u64, out: []const u8) !u32 {
     inline for (targets.all) |T| {
         if (std.mem.eql(u8, target_name, T.name)) return Runner(T).run(seconds, seed, out);
@@ -138,32 +150,39 @@ fn Runner(comptime T: type) type {
         fn run(seconds: u64, seed: u64, out: []const u8) !u32 {
             shared = try mapShared();
             defer _ = linux.munmap(@ptrCast(shared), @sizeOf(Shared));
-            shared.heartbeat = 0;
             var arena = std.heap.ArenaAllocator.init(gpa);
             defer arena.deinit();
-            corpus = try loadCorpus(arena.allocator());
-            const dir = try gpa.print("{s}/{s}", .{ out, T.name });
+            const alloc = arena.allocator();
+            defer minimized = .empty;
+            corpus = try loadCorpus(alloc);
+            const dir = try alloc.print("{s}/{s}", .{ out, T.name });
             try std.Io.Dir.cwd().createDirPath(io, dir);
-            const log_path = try gpa.printSentinel("{s}/child.log", .{dir}, 0);
+            const log_path = try alloc.printSentinel("{s}/child.log", .{dir}, 0);
             const start = nowMs();
             const deadline = start + @as(i64, @intCast(seconds)) * 1000;
             std.debug.print("fuzz {s}: seed {d}, {d}s, {d} corpus files\n", .{ T.name, seed, seconds, corpus.len });
             var findings: u32 = 0;
-            var restarts: u32 = 0;
             var done: u64 = 0;
             while (nowMs() < deadline) {
                 // Each child starts from its own seed, so a restart after a
                 // finding goes on to new inputs.
                 shared.inputs = 0;
-                const pid = try spawn(log_path, null, seed +% restarts, deadline);
+                shared.len = null;
+                const child_seed = seed +% findings;
+                const pid = try spawn(log_path, null, child_seed, deadline);
                 const status = wait(pid);
                 done += shared.inputs;
                 const kind = kindOf(status) orelse break;
-                restarts += 1;
                 findings += 1;
-                const input = try gpa.dupe(u8, shared.data[0..shared.len]);
+                const len = shared.len orelse {
+                    std.debug.print("FINDING: {t} generating {s} input {d}, seed {d}: {s}\n", .{
+                        kind, T.name, shared.inputs + 1, child_seed, log_path,
+                    });
+                    break;
+                };
+                const input = try gpa.dupe(u8, shared.data[0..len]);
                 defer gpa.free(input);
-                try record(dir, log_path, kind, input, shared.choice);
+                try record(alloc, dir, log_path, kind, input, shared.choice);
                 if (findings == max_findings) {
                     std.debug.print("fuzz {s}: stopping after {d} findings\n", .{ T.name, findings });
                     break;
@@ -190,10 +209,8 @@ fn Runner(comptime T: type) type {
             if (rc != 0) return @intCast(rc);
             const fd = linux.open(log_path, .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true }, 0o644);
             if (linux.errno(fd) == .SUCCESS) _ = linux.dup2(@intCast(fd), 2);
-            const limit: linux.rlimit = .{ .cur = memory_limit, .max = memory_limit };
-            _ = linux.setrlimit(.AS, &limit);
+            limitMemory();
             if (single) |input| {
-                @atomicStore(u64, &shared.heartbeat, shared.heartbeat + 1, .seq_cst);
                 runOne(input, shared.choice);
                 linux.exit_group(0);
             }
@@ -214,25 +231,22 @@ fn Runner(comptime T: type) type {
             var n: u64 = 0;
             while (true) : (n += 1) {
                 if (n % 64 == 0 and nowMs() >= deadline) linux.exit_group(0);
+                shared.len = null;
                 const buf = &shared.data;
                 var len: usize = 0;
-                switch (random.uintLessThan(u8, 10)) {
+                const mode = random.uintLessThan(u8, 10);
+                switch (mode) {
                     0...3 => if (corpus.len > 0) {
                         const base = corpus[random.uintLessThan(usize, corpus.len)];
                         len = @min(base.len, buf.len);
                         @memcpy(buf[0..len], base[0..len]);
                         len = targets.harness.mutate(random, buf, len);
                     },
-                    4...6 => {
+                    4...8 => {
                         const g = T.generate(random, &gen);
                         len = g.len;
                         @memcpy(buf[0..len], g);
-                    },
-                    7, 8 => {
-                        const g = T.generate(random, &gen);
-                        len = g.len;
-                        @memcpy(buf[0..len], g);
-                        len = targets.harness.mutate(random, buf, len);
+                        if (mode >= 7) len = targets.harness.mutate(random, buf, len);
                     },
                     else => {
                         len = random.uintAtMost(usize, 256);
@@ -241,16 +255,15 @@ fn Runner(comptime T: type) type {
                 }
                 shared.len = @intCast(len);
                 shared.choice = random.int(u64);
-                @atomicStore(u64, &shared.heartbeat, n + 1, .seq_cst);
+                @atomicStore(u64, &shared.inputs, n + 1, .seq_cst);
                 runOne(buf[0..len], shared.choice);
-                shared.inputs = n + 1;
             }
         }
 
         const Status = union(enum) { exited: u32, signaled: u32, hung };
 
         fn wait(pid: linux.pid_t) Status {
-            var last = @atomicLoad(u64, &shared.heartbeat, .seq_cst);
+            var last = @atomicLoad(u64, &shared.inputs, .seq_cst);
             var since = nowMs();
             while (true) {
                 var status: i32 = 0;
@@ -260,7 +273,7 @@ fn Runner(comptime T: type) type {
                     if (linux.W.IFEXITED(s)) return .{ .exited = linux.W.EXITSTATUS(s) };
                     return .{ .signaled = @backingInt(linux.W.TERMSIG(s)) };
                 }
-                const beat = @atomicLoad(u64, &shared.heartbeat, .seq_cst);
+                const beat = @atomicLoad(u64, &shared.inputs, .seq_cst);
                 if (beat != last) {
                     last = beat;
                     since = nowMs();
@@ -282,27 +295,34 @@ fn Runner(comptime T: type) type {
         }
 
         /// Writes the input, its description, and a minimized input.
-        fn record(dir: []const u8, log_path: [:0]const u8, kind: Kind, input: []u8, choice: u64) !void {
-            const log = readLog(log_path);
-            defer gpa.free(log);
+        fn record(
+            alloc: std.mem.Allocator,
+            dir: []const u8,
+            log_path: [:0]const u8,
+            kind: Kind,
+            input: []u8,
+            choice: u64,
+        ) !void {
+            var buffer: [1 << 16]u8 = undefined;
+            const log = try readLog(log_path, &buffer);
             const sig = signature(log);
-            const hash = std.hash.Wyhash.hash(0, input) % 1_000_000;
-            const base = try gpa.print("{s}/{t}-{d}", .{ dir, kind, hash });
+            const hash = std.hash.Wyhash.hash(choice, input);
+            const base = try alloc.print("{s}/{t}-{x}", .{ dir, kind, hash });
             std.debug.print("FINDING: {t} ({s}), {d} bytes, choice {d}: {s}.input\n", .{
                 kind, sig, input.len, choice, base,
             });
-            try writeFile(try gpa.print("{s}.input", .{base}), input);
-            try writeFile(try gpa.print("{s}.txt", .{base}), try gpa.print(
+            try writeFile(try alloc.print("{s}.input", .{base}), input);
+            try writeFile(try alloc.print("{s}.txt", .{base}), try alloc.print(
                 "target: {s}\nkind: {t}\nchoice: {d}\nsignature: {s}\n" ++
                     "repro: zig-out/bin/fuzz repro {s} {s}.input {d}\n\n{s}",
                 .{ T.name, kind, choice, sig, T.name, base, choice, log },
             ));
             // One minimized input per kind and signature is enough.
-            const key = try gpa.print("{t}|{s}", .{ kind, sig });
+            const key = try alloc.print("{t}|{s}", .{ kind, sig });
             if (minimized.contains(key)) return;
-            try minimized.put(gpa, key, {});
+            try minimized.put(alloc, key, {});
             const min = try minimize(dir, kind, sig, input, choice);
-            try writeFile(try gpa.print("{s}.min", .{base}), min);
+            try writeFile(try alloc.print("{s}.min", .{base}), min);
             std.debug.print("  minimized to {d} bytes: {s}.min\n", .{ min.len, base });
         }
 
@@ -336,20 +356,19 @@ fn Runner(comptime T: type) type {
 
         fn still(log_path: [:0]const u8, input: []const u8, choice: u64, kind: Kind, sig: []const u8) !bool {
             shared.choice = choice;
-            shared.len = @intCast(input.len);
             const pid = try spawn(log_path, input, 0, 0);
             const got = kindOf(wait(pid)) orelse return false;
             if (got != kind) return false;
             if (kind == .hang) return true;
-            const log = readLog(log_path);
-            defer gpa.free(log);
+            var buffer: [1 << 16]u8 = undefined;
+            const log = try readLog(log_path, &buffer);
             return std.mem.eql(u8, signature(log), sig);
         }
     };
 }
 
 fn mapShared() !*Shared {
-    const size = std.mem.alignForward(usize, @sizeOf(Shared), std.heap.page_size_min);
+    const size = @sizeOf(Shared);
     const rc = linux.mmap(null, size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED, .ANONYMOUS = true }, -1, 0);
     if (linux.errno(rc) != .SUCCESS) return error.MmapFailed;
     return @ptrFromInt(rc);
@@ -367,8 +386,21 @@ fn signature(log: []const u8) []const u8 {
     return "";
 }
 
-fn readLog(path: []const u8) []const u8 {
-    return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 16)) catch "";
+/// Keep the beginning of a panic and the final property line even when
+/// the child's diagnostics exceed the log budget.
+fn readLog(path: []const u8, buffer: []u8) ![]const u8 {
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    const n = try file.readPositionalAll(io, buffer, 0);
+    if (n < buffer.len) return buffer[0..n];
+    const len = try file.length(io);
+    if (len <= n) return buffer;
+    const cut = n / 2;
+    const marker = "\n...\n";
+    @memcpy(buffer[cut - marker.len .. cut], marker);
+    const tail = buffer[cut..];
+    const got = try file.readPositionalAll(io, tail, len - tail.len);
+    return buffer[0 .. cut + got];
 }
 
 fn writeFile(path: []const u8, data: []const u8) !void {
