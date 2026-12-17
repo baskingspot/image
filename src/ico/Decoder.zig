@@ -186,20 +186,14 @@ pub fn Generic(comptime Png: type) type {
             if (d.err) |e| return e;
             if (d.state == .done) return null;
             _ = try d.decodeConfig();
-            if (d.pick) |i| return .{
-                .index = i,
-                .width = d.canvas[0],
-                .height = d.canvas[1],
-                .x = 0,
-                .y = 0,
-                .duration = 0,
-                .disposal = .none,
-                .blend = .src,
-                .is_opaque = false,
-            };
+            if (d.pick) |i| return d.frame(i, d.canvas);
             const size = d.nextSize() catch |e| return d.fail(e);
+            return d.frame(d.next, size);
+        }
+
+        fn frame(d: *const Self, index: u16, size: [2]u32) decode.Frame {
             return .{
-                .index = d.next,
+                .index = index,
                 .width = size[0],
                 .height = size[1],
                 .x = 0,
@@ -207,7 +201,7 @@ pub fn Generic(comptime Png: type) type {
                 .duration = 0,
                 .disposal = .none,
                 .blend = .src,
-                .is_opaque = false,
+                .is_opaque = has_png and d.picked == .png and d.png_config.is_opaque,
             };
         }
 
@@ -332,17 +326,7 @@ pub fn Generic(comptime Png: type) type {
                         if (d.png_config.frame_count == 1) _ = try p.decodeFrame(dst, work);
                     },
                 }
-                return .{
-                    .index = i,
-                    .width = dst.width,
-                    .height = dst.height,
-                    .x = 0,
-                    .y = 0,
-                    .duration = 0,
-                    .disposal = .none,
-                    .blend = .src,
-                    .is_opaque = false,
-                };
+                return d.frame(i, d.canvas);
             }
             const i = d.next;
             const size = try d.nextSize();
@@ -353,17 +337,7 @@ pub fn Generic(comptime Png: type) type {
             }
             d.pending = null;
             d.next += 1;
-            return .{
-                .index = i,
-                .width = size[0],
-                .height = size[1],
-                .x = 0,
-                .y = 0,
-                .duration = 0,
-                .disposal = .none,
-                .blend = .src,
-                .is_opaque = false,
-            };
+            return d.frame(i, size);
         }
 
         /// Entry `next`'s size from its header, read once.

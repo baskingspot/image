@@ -21,6 +21,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.ico.Decoder` reports `Frame.is_opaque` for an opaque PNG selected by `entry` or stored alone in an ICO or CUR file.
 - `image.netpbm.Decoder` rejects the first image of a raw sequence with `error.TooManyFrames` when `max_frames` is zero.
 - `image.gif.encodeAnimation` clamps even the longest `AnimationFrame.duration` to 65535 centiseconds without overflowing.
 - `image.png.Decoder` leaves canvas pixels unchanged under fully transparent APNG `.src_over` pixels, including premultiplied, float, and CMYK destinations.

@@ -244,7 +244,9 @@ test "256 by 256 entries are PNG by default, smaller ones BMP, and each reads ba
             const want: PixelBuffer = try .init(want_px, config.native, config.width, config.height);
             const dwork = try gpa.alloc(u8, config.work_len);
             defer gpa.free(dwork);
-            _ = (try d.decodeFrame(got, dwork)).?;
+            const preview = (try d.decodeFrameConfig()).?;
+            try testing.expectEqual(config.is_opaque, preview.is_opaque);
+            try testing.expectEqual(preview, (try d.decodeFrame(got, dwork)).?);
             try convertBuffer(want, img.pixels);
             try testing.expectEqualSlices(u8, want_px, got_px);
         }
