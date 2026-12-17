@@ -85,7 +85,6 @@ height: u32,
 /// The lossless header's hint that some alpha is not 255, or for a lossy
 /// image, an ALPH chunk.
 alpha_hint: bool,
-lossy: bool,
 /// A lossy image's frame header, once read.
 frame: ?vp8.FrameHeader = null,
 /// An ALPH chunk whose header `decodeConfig` stopped at.
@@ -161,7 +160,6 @@ pub fn init(reader: *Io.Reader, options: Options) Decoder {
         .width = 0,
         .height = 0,
         .alpha_hint = false,
-        .lossy = false,
         .image_left = 0,
         .image_pad = 0,
         .metadata = .empty,
@@ -281,8 +279,8 @@ pub fn decodeFrameConfig(d: *Decoder) Error!?decode.Frame {
 }
 
 fn native(d: *const Decoder) PixelFormat {
-    if (!d.lossy) return .bgra8;
-    return if (d.alpha_hint) .rgba8 else .rgb8;
+    if (d.alph != null) return .rgba8;
+    return if (d.frame != null) .rgb8 else .bgra8;
 }
 
 fn fail(d: *Decoder, e: Error) Error {
@@ -379,7 +377,6 @@ fn extended(d: *Decoder, c: Chunk) Error!void {
             tags.alph => {
                 // Its body needs work memory: decodeFrame reads it.
                 d.alph = n;
-                d.lossy = true;
                 d.alpha_hint = true;
                 d.width = @intCast(w);
                 d.height = @intCast(h);
@@ -393,19 +390,27 @@ fn extended(d: *Decoder, c: Chunk) Error!void {
     }
 }
 
+/// An image header after ALPH must match the announced canvas. ALPH
+/// already reserved work for both VP8 and VP8L, so keep that config.
+fn stillHeader(d: *Decoder, c: Chunk, len: u32, width: u32, height: u32) Error!void {
+    try d.options.limits.checkSize(width, height);
+    if (d.alph != null and (width != d.width or height != d.height)) return error.BadHeader;
+    d.width = width;
+    d.height = height;
+    d.image_left = c.size - len;
+    d.image_pad = c.size & 1;
+}
+
 /// The 5-byte VP8L header: signature 0x2f, then the width and height less
 /// one in 14 bits each, the alpha hint, and a 3-bit version, 0.
 fn losslessHeader(d: *Decoder, c: Chunk) Error!void {
     if (c.size < 5) return error.BadHeader;
     const v = try losslessFields(try d.take(5));
-    d.width = v.width;
-    d.height = v.height;
+    try d.stillHeader(c, 5, v.width, v.height);
+    if (d.alph != null) return;
     d.alpha_hint = v.alpha;
-    try d.options.limits.checkSize(d.width, d.height);
     d.work_len = lossless.workLen(d.width, d.height, d.options.max_prefix_groups) orelse return error.ImageTooLarge;
     try d.options.limits.checkWork(d.work_len);
-    d.image_left = c.size - 5;
-    d.image_pad = c.size & 1;
 }
 
 fn losslessFields(b: *const [5]u8) Error!struct { width: u32, height: u32, alpha: bool } {
@@ -419,14 +424,9 @@ fn losslessFields(b: *const [5]u8) Error!struct { width: u32, height: u32, alpha
 fn lossyHeader(d: *Decoder, c: Chunk) Error!void {
     if (c.size < 10) return error.BadVp8;
     const fh = try vp8.FrameHeader.parse(try d.take(10), c.size);
-    try d.options.limits.checkSize(fh.width, fh.height);
-    d.lossy = true;
+    try d.stillHeader(c, 10, fh.width, fh.height);
     d.frame = fh;
-    d.width = fh.width;
-    d.height = fh.height;
-    d.image_left = c.size - 10;
-    d.image_pad = c.size & 1;
-    try d.lossyWork();
+    if (d.alph == null) try d.lossyWork();
 }
 
 /// Where a lossy image's work memory goes: a row of output, the alpha
@@ -462,7 +462,7 @@ const LossyLayout = struct {
 /// payload: after the frame header, or after an ALPH chunk, less its
 /// padding and the VP8 chunk and frame headers.
 fn lossyLayout(d: *const Decoder) ?LossyLayout {
-    const data_len: u64 = if (d.frame != null) d.image_left + d.riff_left else d.riff_left -| 19;
+    const data_len = if (d.alph) |a| d.riff_left -| (18 + (a.size & 1)) else d.image_left + d.riff_left;
     return .init(d.width, d.height, data_len, d.alph != null, d.options.max_prefix_groups);
 }
 
@@ -543,7 +543,7 @@ const Out = struct {
 };
 
 fn image(d: *Decoder, dst: PixelBuffer, work: []u8) Error!void {
-    if (d.lossy) {
+    if (d.frame != null or d.alph != null) {
         try d.lossyImage(dst, work);
     } else {
         try d.losslessPixels(dst, work, d.width, d.height, null);
@@ -587,18 +587,11 @@ fn lossyImage(d: *Decoder, dst: PixelBuffer, work: []u8) Error!void {
                     continue;
                 },
                 tags.vp8 => {
-                    const fw = d.width;
-                    const fh = d.height;
                     try d.lossyHeader(n);
-                    if (d.width != fw or d.height != fh) return error.BadHeader;
                     break;
                 },
                 tags.vp8l => {
-                    const fw = d.width;
-                    const fh = d.height;
                     try d.losslessHeader(n);
-                    if (d.width != fw or d.height != fh) return error.BadHeader;
-                    d.lossy = false;
                     return d.losslessPixels(dst, work, d.width, d.height, null);
                 },
                 tags.iccp, tags.exif, tags.xmp => try d.blob(n, false),
@@ -1014,22 +1007,72 @@ const Blender = struct {
     /// coordinates.
     keep: Rect = .{},
 
+    const span = 64;
+
     fn put(b: *Blender, y: u32) void {
-        const w = b.region.width;
         const out = b.region.row(y);
-        const c = if (b.region.format == .rgba8) out else b.canvas[0 .. 4 * @as(usize, w)];
-        if (b.region.format != .rgba8) b.to_rgba.run(c, out, w);
-        const in_keep = y >= b.keep.y and y < b.keep.y + b.keep.h;
-        for (0..w) |x| {
-            const s = b.src[4 * x ..][0..4];
-            const px = c[4 * x ..][0..4];
-            if (in_keep and x >= b.keep.x and x < b.keep.x + b.keep.w) {
-                px.* = s.*;
-            } else {
-                blendPixel(px, s.*);
+        if (y < b.keep.y or y >= b.keep.y + b.keep.h) return b.blendSpan(out, 0, b.region.width);
+        b.blendSpan(out, 0, b.keep.x);
+        const bpp = b.region.format.bytesPerPixel();
+        const dst = out[@as(usize, b.keep.x) * bpp ..][0 .. @as(usize, b.keep.w) * bpp];
+        const src = b.src[4 * @as(usize, b.keep.x) ..][0 .. 4 * @as(usize, b.keep.w)];
+        if (b.region.format == .rgba8) @memcpy(dst, src) else b.from_rgba.run(dst, src, b.keep.w);
+        b.blendSpan(out, b.keep.x + b.keep.w, b.region.width);
+    }
+
+    fn blendSpan(b: *Blender, out: []u8, start: u32, end: u32) void {
+        const n: usize = end - start;
+        if (n == 0) return;
+        const fmt = b.region.format;
+        if (fmt == .rgba8 or fmt == .bgra8 or fmt == .rgb8 or fmt == .bgr8) {
+            const bpp = fmt.bytesPerPixel();
+            const dst = out[@as(usize, start) * bpp ..][0 .. n * bpp];
+            const src = b.src[4 * @as(usize, start) ..][0 .. 4 * n];
+            const c = if (fmt == .rgba8) dst else b.canvas[0 .. 4 * n];
+            if (fmt != .rgba8) b.to_rgba.run(c, dst, n);
+            for (0..n) |k| blendPixel(c[4 * k ..][0..4], src[4 * k ..][0..4].*);
+            if (fmt != .rgba8) b.from_rgba.run(dst, c, n);
+            return;
+        }
+        @call(.never_inline, blendChunked, .{ b, out, start, end });
+    }
+
+    /// Blends `[start, end)` in 64-pixel chunks without rewriting `alpha == 0` pixels.
+    fn blendChunked(b: *Blender, out: []u8, start: u32, end: u32) void {
+        const bpp = b.region.format.bytesPerPixel();
+        var tmp: [span * 16]u8 = undefined;
+        var x: usize = start;
+        while (x < end) {
+            const m: usize = @min(span, end - x);
+            defer x += m;
+            const src = b.src[4 * x ..][0 .. 4 * m];
+            const dst = out[x * bpp ..][0 .. m * bpp];
+            var min_a: u8 = 255;
+            var max_a: u8 = 0;
+            var any_blend = false;
+            for (0..m) |k| {
+                const a = src[4 * k + 3];
+                min_a = @min(min_a, a);
+                max_a = @max(max_a, a);
+                any_blend = any_blend or (a != 0 and a != 255);
+            }
+            if (max_a == 0) continue;
+            const c = b.canvas[0 .. 4 * m];
+            if (any_blend) {
+                b.to_rgba.run(c, dst, m);
+                for (0..m) |k| blendPixel(c[4 * k ..][0..4], src[4 * k ..][0..4].*);
+            }
+            const from = if (any_blend) c else src;
+            if (min_a != 0) b.from_rgba.run(dst, from, m) else {
+                b.from_rgba.run(tmp[0 .. m * bpp], from, m);
+                switch (bpp) {
+                    inline 1, 2, 4, 6, 8, 12, 16 => |sz| for (0..m) |k| {
+                        if (src[4 * k + 3] != 0) dst[k * sz ..][0..sz].* = tmp[k * sz ..][0..sz].*;
+                    },
+                    else => unreachable,
+                }
             }
         }
-        if (b.region.format != .rgba8) b.from_rgba.run(out, c, w);
     }
 };
 
@@ -1099,6 +1142,7 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     const dst = try PixelBuffer.init(out, format, config.width, config.height);
     _ = (try d.decodeFrame(dst, work)) orelse return error.NoFrame;
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
+    try testing.expectEqual(config, try d.decodeConfig());
     try testing.expectEqual(0, r.bufferedLen());
     // With what followed the image, as `image.Decoder.finalConfig` has it.
     var final = config;
@@ -1230,6 +1274,23 @@ const test_vp8_rgba = [16]u8{
     0x41, 0x80, 0xbf, 0x1e, 0x41, 0x80, 0xbf, 0x28,
 };
 
+test "an ignored ALPH before VP8L does not change the announced config" {
+    var bits: TestBits = .{};
+    var buf: [128]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try w.writeAll("RIFF\x00\x00\x00\x00WEBP");
+    try TestChunk.put(&w, "VP8X", "\x10\x00\x00\x00\x02\x00\x00\x01\x00\x00");
+    try TestChunk.put(&w, "ALPH", "\x00\x01\x02\x03\x04\x05\x06");
+    try TestChunk.put(&w, "VP8L", testLossless(&bits, 0xff));
+    const file = w.buffered();
+    std.mem.writeInt(u32, file[4..8], @intCast(file.len - 8), .little);
+
+    var out: [3 * 2 * 4]u8 = undefined;
+    const config = try testDecode(file, .rgba8, &out);
+    try testing.expectEqual(PixelFormat.rgba8, config.native);
+    for (test_greens, 0..) |g, i| try testing.expectEqualSlices(u8, &.{ 0x40, g, 0x80, 0xff }, out[4 * i ..][0..4]);
+}
+
 test "a lossy file with two ALPH chunks of odd size" {
     var buf: [128]u8 = undefined;
     var w: Io.Writer = .fixed(&buf);
@@ -1286,19 +1347,17 @@ test "an animation frame whose alpha is another size than its ANMF says" {
     }
 }
 
-test "an animation: regions, blending, and the previous frame's disposal" {
-    // A 6x2 canvas and three 3x2 frames: opaque at (0, 0); half alpha at
-    // (2, 0), blended, then disposed to the background; and alpha 0xc0 at
-    // (0, 0), blended where the second frame was not.
-    var buf: [512]u8 = undefined;
-    var w: Io.Writer = .fixed(&buf);
+// A 6x2 canvas and three 3x2 frames. The second frame is disposed to
+// background, so the third replaces its last column and blends the rest.
+fn testAnimation(buf: []u8, first: u8, last: u8) ![]const u8 {
+    var w: Io.Writer = .fixed(buf);
     try w.writeAll("RIFF\x00\x00\x00\x00WEBP");
     try TestChunk.put(&w, "VP8X", "\x12\x00\x00\x00\x05\x00\x00\x01\x00\x00");
     try TestChunk.put(&w, "ANIM", "\x10\x20\x30\x40\x03\x00");
     const frames = [_]struct { x: u8, alpha: u8, flags: u8 }{
-        .{ .x = 0, .alpha = 0xff, .flags = 0x02 },
+        .{ .x = 0, .alpha = first, .flags = 0x02 },
         .{ .x = 1, .alpha = 0x80, .flags = 0x01 },
-        .{ .x = 0, .alpha = 0xc0, .flags = 0x00 },
+        .{ .x = 0, .alpha = last, .flags = 0x00 },
     };
     for (frames) |f| {
         var bits: TestBits = .{};
@@ -1312,7 +1371,82 @@ test "an animation: regions, blending, and the previous frame's disposal" {
     try TestChunk.put(&w, "XMP ", "<x/>");
     const file = w.buffered();
     std.mem.writeInt(u32, file[4..8], @intCast(file.len - 8), .little);
+    return file;
+}
 
+test "transparent overlays preserve the canvas except on disposed pixels" {
+    var buf: [512]u8 = undefined;
+    const file = try testAnimation(&buf, 0x80, 0);
+    for ([_]PixelFormat{ .rgba8_premul, .rgba16_premul, .rgba_f32 }) |format| {
+        var r: Io.Reader = .fixed(file);
+        var d: Decoder = .init(&r, .{});
+        const config = try d.decodeConfig();
+        const work = try testing.allocator.alloc(u8, config.work_len);
+        defer testing.allocator.free(work);
+        var px: [6 * 2 * 16]u8 = undefined;
+        const dst = try PixelBuffer.init(&px, format, 6, 2);
+        _ = (try d.decodeFrame(dst, work)).?;
+        _ = (try d.decodeFrame(dst, work)).?;
+        const bpp = format.bytesPerPixel();
+        if (format == .rgba_f32) {
+            const hdr = [4]f32{ 1.25, 0.1, 0.5, 0.75 };
+            @memcpy(px[0..16], std.mem.asBytes(&hdr));
+        }
+        const saved = px;
+        const frame = (try d.decodeFrame(dst, work)).?;
+        try testing.expectEqual(.src_over, frame.blend);
+        for (0..2) |y| {
+            const at = y * 6 * bpp;
+            try testing.expectEqualSlices(u8, saved[at..][0 .. 2 * bpp], px[at..][0 .. 2 * bpp]);
+            const source = [_]u8{ 0x40, test_greens[y * 3 + 2], 0x80, 0 };
+            var want: [16]u8 = undefined;
+            Converter.init(format, .rgba8).run(&want, &source, 1);
+            try testing.expectEqualSlices(u8, want[0..bpp], px[at + 2 * bpp ..][0..bpp]);
+        }
+    }
+}
+
+test "mixed alpha rows agree with compositing one pixel at a time" {
+    const width = 137;
+    var src: [width * 4]u8 = undefined;
+    var canvas: [width * 4]u8 = undefined;
+    for (0..width) |x| {
+        const a = if (x < 64) (x % 2) * 255 else (x % 3) * 127;
+        src[x * 4 ..][0..4].* = .{ 200, 51, 99, @intCast(a) };
+    }
+    for (std.enums.values(PixelFormat)) |fmt| {
+        var pixels: [width * 16]u8 = undefined;
+        var b: Blender = .{
+            .region = try .init(&pixels, fmt, width, 1),
+            .src = &src,
+            .canvas = &canvas,
+            .from_rgba = .init(fmt, .rgba8),
+            .to_rgba = .init(.rgba8, fmt),
+            .keep = .{ .x = 129, .y = 0, .w = 4, .h = 1 },
+        };
+        const size = fmt.bytesPerPixel();
+        for (0..width) |x| b.from_rgba.run(pixels[x * size ..], &.{ 77, 80, 250, 123 }, 1);
+        var want = pixels;
+        for (0..width) |x| {
+            const s = src[4 * x ..][0..4].*;
+            const dst = want[x * size ..][0..size];
+            if (x >= 129 and x < 133) {
+                b.from_rgba.run(dst, &s, 1);
+            } else if (s[3] != 0) {
+                var p: [4]u8 = undefined;
+                b.to_rgba.run(&p, dst, 1);
+                blendPixel(&p, s);
+                b.from_rgba.run(dst, &p, 1);
+            }
+        }
+        b.put(0);
+        try testing.expectEqualSlices(u8, want[0 .. width * size], b.region.row(0));
+    }
+}
+
+test "an animation: regions, blending, and the previous frame's disposal" {
+    var buf: [512]u8 = undefined;
+    const file = try testAnimation(&buf, 0xff, 0xc0);
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();

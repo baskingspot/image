@@ -22,6 +22,8 @@ All notable changes to image are recorded here. The format follows
 
 ### Fixed
 
+- `image.webp.Decoder` keeps the native format and work size it announced before reading an `ALPH` chunk.
+- `image.webp.Decoder` preserves the canvas under transparent `src_over` pixels even when the destination cannot round-trip through `rgba8`.
 - `image.png.encode` preserves grayscale and RGB channels for float sources instead of starting from RGBA, so black-and-white `gray_f32` can reduce to one bit per pixel.
 - `image.jxl.Decoder` reports the decoded ICC profile in `Config.metadata.icc` after reading it, even without a blob sink.
 - `image.exif.orientation` ignores directories that overlap the TIFF header.

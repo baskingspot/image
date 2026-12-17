@@ -250,9 +250,10 @@ canvas, and the caller disposes of a frame's region before the next call.
     copied into its region: the canvas is transparent there. Its
     `Frame.blend` is `src`.
   - Any other frame that blends is composited over the canvas in RGBA8,
-    the canvas row converted from and back to `dst`'s format when that is
-    another: an opaque pixel replaces, a transparent one keeps the canvas,
-    and the rest follow RFC 9649's formula rounded as libwebp rounds it,
+    converting back to `dst`'s format only where needed. An opaque pixel
+    replaces, a transparent one keeps the original canvas bytes even if
+    they cannot round-trip through RGBA8, and the rest follow RFC 9649's
+    formula rounded as libwebp rounds it,
     dst_a' = dst_a·(256 − src_a) >> 8, alpha = src_a + dst_a', and each
     channel (src·src_a + dst·dst_a')·⌊2^24 / alpha⌋ >> 24. Its
     `Frame.blend` is `src_over`. Where the previous frame was disposed to
