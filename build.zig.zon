@@ -35,8 +35,8 @@
         // The test runner. Lazy: only the root build uses it, and build.zig
         // returns before this is fetched for a consumer.
         .testingx = .{
-            .url = "https://baskingspot.dev/testingx/v0.4.0.tar.gz",
-            .hash = "testingx-0.4.0-ib95-2JkAwDVM639ma-akYafT4bdewLfpFaAEnLBzQXG",
+            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
+            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
             .lazy = true,
         },
         // Pinned to compress's zig-0.17 branch: a commit after 0.2.0 for its
@@ -44,8 +44,8 @@
         // levels, which PNG encode uses, ported to Zig 0.17; move to the
         // next release that builds on 0.17 when there is one.
         .compress = .{
-            .url = "git+https://github.com/baskingspot/compress#02b5b9d6afade34a7928f54d711da88c7f42aaed",
-            .hash = "compress-0.2.0-VxR1WtQZPAAmvCPqUYJb-XvaXJxs5tzB7NIObXUrVr3e",
+            .url = "https://baskingspot.dev/compress/v0.4.0.tar.gz",
+            .hash = "compress-0.4.0-VxR1WnphPACdWf7g-MHTuia3HdkBRgnfD60TsKhyZXSR",
         },
     },
     // Specifies the set of files and directories that are included in this package.
