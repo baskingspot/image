@@ -25,12 +25,12 @@
 //! the base pixels.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
+const builtin = @import("builtin");
 
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 
 pub const ColorType = enum(u8) { gray = 0, rgb = 2, palette = 3, gray_alpha = 4, rgba = 6 };
 
@@ -580,7 +580,7 @@ inline fn putBits(out: []u8, x: usize, depth: u8, v: u8) void {
 
 fn testPlan(format: PixelFormat, pixels: []const u8, width: u32) !Plan {
     const height: u32 = @intCast(pixels.len / format.bytesPerPixel() / width);
-    const src = try PixelBuffer.init(@constCast(pixels), format, width, height);
+    const src: PixelBuffer = try .init(@constCast(pixels), format, width, height);
     const base = baseOf(format);
     var palette: Palette = undefined;
     var s: Survey = .init(base, format.sample() == .f32, &palette);

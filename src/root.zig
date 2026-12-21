@@ -7,36 +7,34 @@
 const std = @import("std");
 const testing = std.testing;
 
-pub const pixel = @import("pixel.zig");
-pub const PixelFormat = pixel.PixelFormat;
-pub const PixelBuffer = pixel.PixelBuffer;
-pub const convert = @import("convert.zig");
-pub const resize = @import("resize.zig");
-
 const decode = @import("decode.zig");
-pub const Config = decode.Config;
-pub const Frame = decode.Frame;
-pub const Limits = decode.Limits;
-pub const DecodeOptions = decode.Options;
-pub const DecodeError = decode.Error;
-pub const Metadata = decode.Metadata;
-pub const Orientation = decode.Orientation;
-pub const Transfer = decode.Transfer;
-pub const Density = decode.Density;
+const detection = @import("detect.zig");
+
+pub const convert = @import("convert.zig");
 pub const Blob = decode.Blob;
 pub const BlobSink = decode.BlobSink;
-pub const Seeker = decode.Seeker;
+pub const Config = decode.Config;
+pub const Density = decode.Density;
+pub const DecodeError = decode.Error;
 pub const flicks_per_second = decode.flicks_per_second;
+pub const Frame = decode.Frame;
+pub const Limits = decode.Limits;
+pub const Metadata = decode.Metadata;
 pub const min_buffer_len = decode.min_buffer_len;
-pub const exif = @import("exif.zig");
-pub const EncodeError = @import("encode.zig").Error;
-
-const detection = @import("detect.zig");
-pub const Format = detection.Format;
-pub const detect = detection.detect;
-pub const detect_prefix_len = detection.prefix_len;
-
+pub const DecodeOptions = decode.Options;
+pub const Orientation = decode.Orientation;
+pub const Seeker = decode.Seeker;
+pub const Transfer = decode.Transfer;
 pub const Decoder = @import("Decoder.zig");
+pub const detect = detection.detect;
+pub const Format = detection.Format;
+pub const detect_prefix_len = detection.prefix_len;
+pub const EncodeError = @import("encode.zig").Error;
+pub const exif = @import("exif.zig");
+pub const pixel = @import("pixel.zig");
+pub const PixelBuffer = pixel.PixelBuffer;
+pub const PixelFormat = pixel.PixelFormat;
+pub const resize = @import("resize.zig");
 
 // The formats, one line each.
 pub const bmp = @import("bmp/root.zig");

@@ -8,17 +8,17 @@
 //! not go past the last pixel.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
-
-const Decoder = @This();
+const decode = @import("../decode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 
 pub const Options = decode.Options;
+
+const Decoder = @This();
 
 pub const Error = decode.Error || error{
     /// The stream does not end with the end marker, seven zeros and a one.
@@ -378,7 +378,7 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     const frame = (try d.decodeFrame(dst, &.{})).?;
     try testing.expectEqual(config.width, frame.width);
     try testing.expectEqual(null, try d.decodeFrame(dst, &.{}));

@@ -33,10 +33,12 @@
 //!   names, and its inverse brings the source back.
 
 const std = @import("std");
+
 const image = @import("image");
-const resize = image.resize;
-const PixelFormat = image.PixelFormat;
 const PixelBuffer = image.PixelBuffer;
+const PixelFormat = image.PixelFormat;
+const resize = image.resize;
+
 const harness = @import("harness.zig");
 
 pub const name = "resize";
@@ -171,7 +173,7 @@ pub fn Decoder(comptime mode: Mode) type {
             const gpa = std.heap.smp_allocator;
             const pixels = try gpa.alloc(u8, PixelBuffer.len(dst.format, req.src_width, req.src_height).?);
             defer gpa.free(pixels);
-            const src = try PixelBuffer.init(pixels, dst.format, req.src_width, req.src_height);
+            const src: PixelBuffer = try .init(pixels, dst.format, req.src_width, req.src_height);
             req.source(src, mode == .high_alpha);
             try resize.resize(dst, src, work, req.options);
             return .{
@@ -260,13 +262,13 @@ pub fn check(input: []const u8, choice: u64) !void {
     if (opt.colorspace == .srgb and !sf.isCmyk() and
         (sf.sample() == .f32 or df.sample() == .f32 or changes_alpha))
     {
-        const want = try PixelBuffer.init(dst_buf[1][0..len], df, dw, dh);
+        const want: PixelBuffer = try .init(dst_buf[1][0..len], df, dw, dh);
         if (sf.sample() == .f32) {
             var stored = opt;
             stored.colorspace = .linear;
             try resize.resize(want, src, work, stored);
         } else {
-            const filtered = try PixelBuffer.init(&dst_buf[2], sf, dw, dh);
+            const filtered: PixelBuffer = try .init(&dst_buf[2], sf, dw, dh);
             try resize.resize(filtered, src, work, opt);
             try image.convert.convertBuffer(want, filtered);
         }
@@ -296,9 +298,9 @@ pub fn check(input: []const u8, choice: u64) !void {
     }
 
     // Rows streamed, sometimes pushing while a row is ready.
-    var rhythm = std.Random.DefaultPrng.init(choice);
+    var rhythm: std.Random.DefaultPrng = .init(choice);
     const random = rhythm.random();
-    var r = try resize.Resizer.init(df, dw, dh, sf, sw, sh, opt, work);
+    var r: resize.Resizer = try .init(df, dw, dh, sf, sw, sh, opt, work);
     const streamed = PixelBuffer.init(dst_buf[2][0..len], df, dw, dh) catch unreachable;
     var y: u32 = 0;
     var sy: u32 = 0;

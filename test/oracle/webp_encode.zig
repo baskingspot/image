@@ -23,9 +23,11 @@
 //! answers for files with metadata are left out; libwebp's count.
 
 const std = @import("std");
-const image = @import("image");
-const webp = @import("webp.zig");
+
 const target = @import("fuzz").webp_encode;
+const image = @import("image");
+
+const webp = @import("webp.zig");
 
 pub const name = "webp_encode";
 pub const Decoder = webp.Decoder;

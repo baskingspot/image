@@ -2,7 +2,9 @@
 //! mutated corpus files and generated Modular codestreams.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "jxl";
@@ -384,10 +386,10 @@ test "generated files decode" {
     for (0..64) |_| {
         const file = generate(prng.random(), &buf);
         var r: std.Io.Reader = .fixed(file);
-        var d = image.jxl.Decoder.init(&r, .{});
+        var d: image.jxl.Decoder = .init(&r, .{});
         const c = d.decodeConfig() catch continue;
         var px: [64 * 64 * 8]u8 = undefined;
-        const dst = try image.PixelBuffer.init(&px, .rgba16, c.width, c.height);
+        const dst: image.PixelBuffer = try .init(&px, .rgba16, c.width, c.height);
         const work = try std.testing.allocator.alloc(u8, c.work_len);
         defer std.testing.allocator.free(work);
         if (d.decodeFrame(dst, work)) |_| ok += 1 else |_| {}

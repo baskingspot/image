@@ -3,7 +3,9 @@
 //! uncompressed or run-length encoded.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const input = @import("input.zig");
 
 pub const ops = .{

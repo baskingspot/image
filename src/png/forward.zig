@@ -13,8 +13,10 @@
 //! least.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
+
+const unfilter = @import("filter.zig").unfilter;
 
 pub const Filter = enum(u8) { none = 0, sub = 1, up = 2, average = 3, paeth = 4 };
 
@@ -151,8 +153,6 @@ pub fn choose(outs: *const [5][]u8, cur: []const u8, prev: []const u8, bpp: usiz
     }
     return best;
 }
-
-const unfilter = @import("filter.zig").unfilter;
 
 test "each filter inverts the decoder's" {
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);

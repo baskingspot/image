@@ -17,9 +17,9 @@
 //! same memory and copied out over later calls.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
 pub const Error = error{
     /// Data that does not start with Clear (libtiff rejects it too), a

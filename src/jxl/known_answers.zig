@@ -2,10 +2,11 @@
 // RGB_ALPHA PAM, MAXVAL 65535, with these samples in big-endian order.
 // Include nonzero RGB under transparent alpha and a repeated pixel.
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
-const jxl = @import("root.zig");
+const testing = std.testing;
+
 const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const jxl = @import("root.zig");
 
 const rgba = [24]u16{
     0x0001, 0xabcd, 0xfffe, 0xffff,
@@ -30,7 +31,7 @@ fn decode(file: []const u8) ![24]u16 {
     try testing.expectEqual(2, c.height);
     try testing.expectEqual(.rgba16, c.native);
     var pixels: [24]u16 = undefined;
-    const dst = try PixelBuffer.init(std.mem.asBytes(&pixels), .rgba16, 3, 2);
+    const dst: PixelBuffer = try .init(std.mem.asBytes(&pixels), .rgba16, 3, 2);
     const work = try testing.allocator.alloc(u8, c.work_len);
     defer testing.allocator.free(work);
     try testing.expect(try d.decodeFrame(dst, work) != null);
@@ -72,7 +73,7 @@ test "known answers: lossless encoder matches libjxl pixels at every effort" {
     // PAM byte for byte at each effort. Check the samples, not how the
     // encoder chose to represent them or our converter's idea of them.
     var input = rgba;
-    const src = try PixelBuffer.init(std.mem.asBytes(&input), .rgba16, 3, 2);
+    const src: PixelBuffer = try .init(std.mem.asBytes(&input), .rgba16, 3, 2);
     for (std.enums.values(jxl.Effort)) |effort| {
         const opts: jxl.EncodeOptions = .{ .effort = effort };
         const work = try testing.allocator.alloc(u8, jxl.workLen(opts, 3, 2).?);
@@ -108,7 +109,7 @@ test "known answers: libjxl JPEG reconstruction with progressive scans and resta
         "d0c10fffda0008010100000010ff00ffd07fffc400171000030100000000000000000000000000005161f0ff" ++
         "da0008010100013f10527fffd09770ffd9");
     var r: Io.Reader = .fixed(&file);
-    var x = jxl.JpegReconstructor.init(&r, .{ .seeker = .fixed(&r) });
+    var x: jxl.JpegReconstructor = .init(&r, .{ .seeker = .fixed(&r) });
     const work = try testing.allocator.alloc(u8, try x.workLen());
     defer testing.allocator.free(work);
     var out: [jpeg.len]u8 = undefined;

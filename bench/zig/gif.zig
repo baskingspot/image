@@ -12,7 +12,9 @@
 //! GIF needs for the next to show; the rest are left in place.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const input = @import("input.zig");
 
 pub const ops = .{

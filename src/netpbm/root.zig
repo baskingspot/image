@@ -5,11 +5,11 @@
 const enc = @import("encode.zig");
 
 pub const Decoder = @import("Decoder.zig");
-pub const Kind = enc.Kind;
-pub const EncodeOptions = enc.EncodeOptions;
-pub const EncodeError = enc.EncodeError;
-pub const workLen = enc.workLen;
 pub const encode = enc.encode;
+pub const EncodeError = enc.EncodeError;
+pub const EncodeOptions = enc.EncodeOptions;
+pub const Kind = enc.Kind;
+pub const workLen = enc.workLen;
 
 test {
     _ = Decoder;

@@ -11,10 +11,12 @@
 //! for byte (test/oracle/tiff_encode.zig).
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
+const lzw = @import("lzw.zig");
 
 const clear = 256;
 const eoi = 257;
@@ -136,8 +138,6 @@ const Bits = struct {
         return b.at;
     }
 };
-
-const lzw = @import("lzw.zig");
 
 fn roundTrip(s: *State, data: []const u8) !void {
     const gpa = testing.allocator;

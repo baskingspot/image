@@ -877,7 +877,7 @@ fn decodeJpegChunk(
     var src: Source = .init(&d.in, len, false, work[l.stage_at..][0..stage_len]);
     var options = jpegOptions(p, l, if (first.*) tables else null);
     if (!first.*) options.prior = kept;
-    var j = jpeg.Decoder.init(&src.reader, options);
+    var j: jpeg.Decoder = .init(&src.reader, options);
     const c = j.decodeConfig() catch |e| return jpegError(e, &src);
     const f = j.frameParams();
     const n = f.components;
@@ -1548,7 +1548,7 @@ fn testWord(gpa: Allocator, out: *std.ArrayList(u8), endian: std.lang.Endian, bi
 fn testDecode(file: []const u8, pages: []const TestPage, seek: bool) !void {
     const gpa = testing.allocator;
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{ .seeker = if (seek) .fixed(&r) else null });
+    var d: Decoder = .init(&r, .{ .seeker = if (seek) .fixed(&r) else null });
     const config = try d.decodeConfig();
     var w: u32 = 0;
     var h: u32 = 0;
@@ -1572,7 +1572,7 @@ fn testDecode(file: []const u8, pages: []const TestPage, seek: bool) !void {
     defer gpa.free(want);
     const work = try gpa.alloc(u8, config.work_len);
     defer gpa.free(work);
-    const dst = try PixelBuffer.init(pixels, native, config.width, config.height);
+    const dst: PixelBuffer = try .init(pixels, native, config.width, config.height);
     for (pages, 0..) |pg, i| {
         @memset(pixels, 0xa5);
         const next = (try d.decodeFrameConfig()).?;
@@ -1596,7 +1596,7 @@ fn testDecode(file: []const u8, pages: []const TestPage, seek: bool) !void {
 }
 
 test "strips and tiles, chunky and planar, each compression and predictor, both byte orders, classic and BigTIFF" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const gpa = arena.allocator();
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
@@ -1654,12 +1654,12 @@ test "CMYK keeps its inks, inverted, in cmyk8 or cmyk16, and converts to color n
         const file = try testFile(gpa, .little, false, &.{pg}, false);
         defer gpa.free(file);
         var r: Io.Reader = .fixed(file);
-        var d = Decoder.init(&r, .{});
+        var d: Decoder = .init(&r, .{});
         const config = try d.decodeConfig();
         try testing.expectEqual(if (bits == 8) PixelFormat.cmyk8 else .cmyk16, config.native);
         try testing.expect(config.is_opaque);
         var pixels: [32]u8 = undefined;
-        const dst = try PixelBuffer.init(pixels[0..PixelBuffer.len(config.native, 2, 2).?], config.native, 2, 2);
+        const dst: PixelBuffer = try .init(pixels[0..PixelBuffer.len(config.native, 2, 2).?], config.native, 2, 2);
         _ = (try d.decodeFrame(dst, work[0..config.work_len])).?;
         for (values, 0..) |v, i| {
             const got = if (bits == 8)
@@ -1670,7 +1670,7 @@ test "CMYK keeps its inks, inverted, in cmyk8 or cmyk16, and converts to color n
         }
         // To color by image.convert: 155 * 205 / 255 rounds to 125.
         r = .fixed(file);
-        d = Decoder.init(&r, .{});
+        d = .init(&r, .{});
         var rgb: [12]u8 = undefined;
         _ = (try d.decodeFrame(try PixelBuffer.init(&rgb, .rgb8, 2, 2), work[0..config.work_len])).?;
         try testing.expectEqualSlices(u8, &.{ 255, 255, 255, 0, 255, 255, 125, 205, 205, 0, 0, 0 }, &rgb);
@@ -1687,7 +1687,7 @@ test "a next IFD past the input's end leaves the page before it readable" {
 
 fn testSigned1Bit(file: []const u8) !void {
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{ .seeker = .fixed(&r) });
+    var d: Decoder = .init(&r, .{ .seeker = .fixed(&r) });
     const config = try d.decodeConfig();
     var work: [64]u8 = undefined;
     var pixels: [8]u8 = undefined;
@@ -1725,13 +1725,13 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     // Without a seeker, the first page sets the config, and the second does
     // not fit it.
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     try testing.expectEqual(.{ 6, 3, null }, .{ config.width, config.height, config.frame_count });
     var pixels: [6 * 3]u8 = undefined;
     const work = try gpa.alloc(u8, config.work_len);
     defer gpa.free(work);
-    const dst = try PixelBuffer.init(&pixels, .gray8, 6, 3);
+    const dst: PixelBuffer = try .init(&pixels, .gray8, 6, 3);
     _ = (try d.decodeFrame(dst, work)).?;
     // decodeFrameConfig reads the second page's IFD and finds the mismatch.
     try testing.expectError(error.PageMismatch, d.decodeFrameConfig());
@@ -1744,7 +1744,7 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     defer gpa.free(file2);
     try testDecode(file2, &behind, true);
     r = .fixed(file2);
-    d = Decoder.init(&r, .{});
+    d = .init(&r, .{});
     const config2 = try d.decodeConfig();
     const work2 = try gpa.alloc(u8, config2.work_len);
     defer gpa.free(work2);
@@ -1755,7 +1755,7 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     defer gpa.free(file3);
     try testDecode(file3, &pages, true);
     r = .fixed(file3);
-    d = Decoder.init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 2 } });
+    d = .init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 2 } });
     try testing.expectEqual(2, (try d.decodeConfig()).frame_count);
 
     // A period just above a power of two can take more than two laps.
@@ -1763,11 +1763,11 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     const cycle = try testFile(gpa, .little, false, &nine, true);
     defer gpa.free(cycle);
     r = .fixed(cycle);
-    d = Decoder.init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 9 } });
+    d = .init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 9 } });
     try testing.expectEqual(9, (try d.decodeConfig()).frame_count);
 
     r = .fixed(file);
-    d = Decoder.init(&r, .{ .limits = .{ .max_frames = 0 } });
+    d = .init(&r, .{ .limits = .{ .max_frames = 0 } });
     try testing.expectError(error.TooManyFrames, d.decodeFrameConfig());
 
     // Past max_frames the count is null, and the page past it fails when
@@ -1776,13 +1776,13 @@ test "pages are frames: the canvas holds the largest, and data behind needs a se
     const file4 = try testFile(gpa, .little, false, &three, false);
     defer gpa.free(file4);
     r = .fixed(file4);
-    d = Decoder.init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 2 } });
+    d = .init(&r, .{ .seeker = .fixed(&r), .limits = .{ .max_frames = 2 } });
     const config4 = try d.decodeConfig();
     try testing.expectEqual(.{ 6, 5, null }, .{ config4.width, config4.height, config4.frame_count });
     var pixels4: [6 * 5]u8 = undefined;
     const work4 = try gpa.alloc(u8, config4.work_len);
     defer gpa.free(work4);
-    const dst4 = try PixelBuffer.init(&pixels4, .gray8, 6, 5);
+    const dst4: PixelBuffer = try .init(&pixels4, .gray8, 6, 5);
     _ = (try d.decodeFrame(dst4, work4)).?;
     _ = (try d.decodeFrame(dst4, work4)).?;
     try testing.expectError(error.TooManyFrames, d.decodeFrame(dst4, work4));
@@ -1808,7 +1808,7 @@ test "JPEG tiles take their tables from JPEGTables and are cut off at the image'
             testEntry(325, 4, 1, stream.len) ++ testEntry(347, 7, tables.len, tables_at) ++
             "\x00\x00\x00\x00" ++ tables ++ stream;
         var r: Io.Reader = .fixed(file);
-        var d = Decoder.init(&r, .{});
+        var d: Decoder = .init(&r, .{});
         const config = try d.decodeConfig();
         try testing.expectEqual(PixelFormat.gray8, config.native);
         const work = try testing.allocator.alloc(u8, config.work_len);
@@ -1847,7 +1847,7 @@ test "JPEG strips keep the tables an earlier strip's stream defines, as libjpeg 
         testEntry(277, 3, 1, 1) ++ testEntry(278, 3, 1, 8) ++ testEntry(279, 3, 2, s0.len | s1.len << 16) ++
         testEntry(347, 7, tables.len, tables_at) ++ "\x00\x00\x00\x00" ++ tables ++ s0 ++ s1;
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
@@ -1870,7 +1870,7 @@ test "JPEG gray with alpha is a two-component stream, its samples as stored" {
         testEntry(277, 3, 1, 2) ++ testEntry(278, 3, 1, 8) ++ testEntry(279, 4, 1, stream.len) ++
         testEntry(338, 3, 1, 2) ++ "\x00\x00\x00\x00" ++ stream;
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     try testing.expectEqual(PixelFormat.gray_alpha8, config.native);
     const work = try testing.allocator.alloc(u8, config.work_len);
@@ -1887,7 +1887,7 @@ test "JPEG YCbCr sampling past libjpeg's 1 to 4 is an error" {
         testEntry(277, 3, 1, 3) ++ testEntry(279, 4, 1, 0) ++ testEntry(530, 3, 2, 300 | 2 << 16) ++
         "\x00\x00\x00\x00";
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     try testing.expectError(error.BadHeader, d.decodeConfig());
 }
 
@@ -1927,13 +1927,13 @@ test "forward-only multipage ignores unused metadata after page 1's strips" {
         testU32(72) ++ testU32(1) ++ testU32(72) ++ testU32(1) ++
         "ICC1DATA";
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     try testing.expectEqual(decode.Density{ .x = 300, .y = 300, .unit = .per_inch }, config.metadata.density.?);
     try testing.expectEqual(null, config.metadata.icc);
     var work: [64]u8 = undefined;
     var px: [2]u8 = undefined;
-    const dst = try PixelBuffer.init(&px, .gray8, 2, 1);
+    const dst: PixelBuffer = try .init(&px, .gray8, 2, 1);
     _ = (try d.decodeFrame(dst, work[0..config.work_len])).?;
     try testing.expectEqualSlices(u8, &.{ 0x11, 0x22 }, &px);
     _ = (try d.decodeFrame(dst, work[0..config.work_len])).?;
@@ -1971,7 +1971,7 @@ test "truncated ICC and XMP blobs leave metadata unset with or without a sink" {
     };
     for ([_]?decode.BlobSink{ sink, null }) |receiver| {
         var r: Io.Reader = .fixed(file);
-        var d = Decoder.init(&r, .{ .seeker = .fixed(&r), .blob_sink = receiver });
+        var d: Decoder = .init(&r, .{ .seeker = .fixed(&r), .blob_sink = receiver });
         const config = try d.decodeConfig();
         try testing.expectEqual(null, config.metadata.icc);
         try testing.expectEqual(null, config.metadata.xmp);

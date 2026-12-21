@@ -14,9 +14,11 @@
 //! `TooManyFrames` while all three oracles decode its first frame.
 
 const std = @import("std");
-const image = @import("image");
-const png = @import("png.zig");
+
 const target = @import("fuzz").png_encode;
+const image = @import("image");
+
+const png = @import("png.zig");
 
 pub const name = "png_encode";
 pub const Decoder = image.png.Decoder;

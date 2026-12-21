@@ -11,11 +11,13 @@
 //! string's code is below the end code.
 
 const std = @import("std");
-const print = std.debug.print;
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
+const lzw = @import("lzw.zig");
 
 pub const max_codes = 4096;
 
@@ -170,8 +172,6 @@ pub const Encoder = struct {
         e.block_len = 0;
     }
 };
-
-const lzw = @import("lzw.zig");
 const Allocator = std.mem.Allocator;
 
 const RoundTripScratch = struct {

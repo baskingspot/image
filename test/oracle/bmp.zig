@@ -34,11 +34,13 @@
 //! each split, which the harness counts rather than fails.
 
 const std = @import("std");
+
 const image = @import("image");
+
+pub const fuzz = @import("fuzz").bmp;
 
 pub const name = "bmp";
 pub const Decoder = image.bmp.Decoder;
-pub const fuzz = @import("fuzz").bmp;
 pub const oracles = [_][]const u8{ "bmp-wuffs", "bmp-stb", "bmp-magick" };
 pub const formats = [_]image.PixelFormat{ .rgba8, .bgra8 };
 

@@ -23,12 +23,16 @@
 //! decoder reads back the source.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const tiff_oracle = @import("tiff.zig");
+
+pub const fuzz = @import("fuzz").tiff;
+
 const encoder_oracle = @This();
 
 pub const name = "tiff_encode";
-pub const fuzz = @import("fuzz").tiff;
 /// Reads the sources from the inputs.
 pub const Decoder = tiff_oracle.Decoder;
 pub const oracles = [_][]const u8{"tiff-libtiff-encode"};

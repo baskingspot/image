@@ -7,12 +7,13 @@
 //! tRNS key comes up.
 
 const std = @import("std");
-const image = @import("image");
-const harness = @import("harness.zig");
 
-const png = image.png;
+const image = @import("image");
 const PixelBuffer = image.PixelBuffer;
 const PixelFormat = image.PixelFormat;
+const png = image.png;
+
+const harness = @import("harness.zig");
 
 pub const name = "png_encode";
 
@@ -80,7 +81,7 @@ fn checkHdr(choice: u64) !void {
     var w: std.Io.Writer = .fixed(&file);
     png.encode(&w, src, options, work_mem[0..png.workLen(options, 1, 1).?]) catch return error.EncodeFailed;
     var r: std.Io.Reader = .fixed(w.buffered());
-    var d = png.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: png.Decoder = .init(&r, .{ .limits = harness.limits });
     const m = (d.decodeConfig() catch return error.RoundTripDiffers).metadata;
     if (!std.meta.eql(m.cicp, @as(?image.Metadata.Cicp, cicp)) or
         !std.meta.eql(m.mastering_display, @as(?image.Metadata.MasteringDisplay, display)) or
@@ -165,7 +166,7 @@ fn checkAnimation(input: []const u8, choice: u64) !void {
     png.encodeAnimation(&w, width, height, all, options, work_mem[0..work_len]) catch return error.EncodeFailed;
 
     var r: std.Io.Reader = .fixed(w.buffered());
-    var d = png.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: png.Decoder = .init(&r, .{ .limits = harness.limits });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.frame_count != @as(u32, @intCast(count))) return error.RoundTripDiffers;
     if (config.width != width or config.height != height) return error.RoundTripDiffers;

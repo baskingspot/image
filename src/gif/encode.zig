@@ -37,17 +37,18 @@
 //! rows as fit there, and only rows past them are mapped again.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
-const shared = @import("../encode.zig");
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const decode = @import("../decode.zig");
+const shared = @import("../encode.zig");
+const vfill = @import("../fill.zig").fill;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
 const lzw = @import("lzw_encode.zig");
 const quantize = @import("quantize.zig");
 
@@ -722,8 +723,6 @@ fn order(height: u32, interlace: bool) Order {
 // Tests: files go back through this package's decoder, frames composited
 // as a player does, disposal applied before the next frame.
 
-const Decoder = @import("Decoder.zig");
-
 /// The canvas after each frame of `file`, as RGBA8.
 const Decoded = struct { config: decode.Config, canvases: [][]u8, frames: []decode.Frame };
 
@@ -741,7 +740,7 @@ fn decodeAll(gpa: Allocator, file: []const u8) !Decoded {
     defer gpa.free(work);
     var canvases: std.ArrayList([]u8) = .empty;
     var frames: std.ArrayList(decode.Frame) = .empty;
-    const dst = try PixelBuffer.init(canvas, .rgba8, config.width, config.height);
+    const dst: PixelBuffer = try .init(canvas, .rgba8, config.width, config.height);
     while (try d.decodeFrameConfig()) |f| {
         if (f.disposal == .previous) @memcpy(saved, canvas);
         _ = (try d.decodeFrame(dst, work)).?;
@@ -800,7 +799,7 @@ test "a still with at most 256 colors comes back exactly, from any format, inter
             const len = PixelBuffer.len(format, side_len, side_len).?;
             const pixels_ = try gpa.alloc(u8, len);
             defer gpa.free(pixels_);
-            const src = try PixelBuffer.init(pixels_, format, side_len, side_len);
+            const src: PixelBuffer = try .init(pixels_, format, side_len, side_len);
             Converter.init(format, .rgba8).run(pixels_, rgba, n);
             for ([_]bool{ false, true }) |interlace| {
                 const file = try encodeAlloc(gpa, src, .{ .interlace = interlace });
@@ -824,7 +823,7 @@ test "a still with more colors is quantized by each method, with and without dit
     for (0..h) |y| for (0..w) |x| {
         rgb[(y * w + x) * 3 ..][0..3].* = .{ @intCast(x * 11), @intCast(y * 11), @intCast((x + y) * 5) };
     };
-    const src = try PixelBuffer.init(rgb, .rgb8, w, h);
+    const src: PixelBuffer = try .init(rgb, .rgb8, w, h);
     const quantizers = [_]Quantizer{ .wu, .median_cut, .octree };
     for (quantizers) |q| for ([_]Dither{ .none, .floyd_steinberg }) |d| for ([_]bool{ false, true }) |interlace| {
         const file = try encodeAlloc(gpa, src, .{ .quantizer = q, .dither = d, .refine = 1, .interlace = interlace });
@@ -844,7 +843,7 @@ test "a still with more colors is quantized by each method, with and without dit
 
 test "known answers: GIF89a still at the binary alpha threshold" {
     var pixels = [_]u8{ 3, 2, 1, 128, 6, 5, 4, 127 };
-    const src = try PixelBuffer.init(&pixels, .bgra8, 2, 1);
+    const src: PixelBuffer = try .init(&pixels, .bgra8, 2, 1);
     const file = try encodeAlloc(testing.allocator, src, .{});
     defer testing.allocator.free(file);
     // GIF89a sections 18-23: two global entries, RGB not BGR, and
@@ -1032,7 +1031,7 @@ test "after a quantized frame, a change is cropped, and a frame with few colors 
 test "the contract's errors" {
     const gpa = testing.allocator;
     var px: [16]u8 = @splat(0);
-    const src = try PixelBuffer.init(&px, .rgba8, 2, 2);
+    const src: PixelBuffer = try .init(&px, .rgba8, 2, 2);
     const need = workLen(.{}, 2, 2).?;
     const work = try gpa.alloc(u8, need);
     defer gpa.free(work);
@@ -1062,7 +1061,7 @@ test "exact GIF remaps rows beyond the index storage in both row orders" {
     var want = rgba;
     binarize(&want);
     const frame: AnimationFrame = .{
-        .pixels = try PixelBuffer.init(&rgba, .rgba8, w, h),
+        .pixels = try .init(&rgba, .rgba8, w, h),
         .x = 0,
         .y = 0,
         .duration = 0,
@@ -1109,7 +1108,7 @@ test "an exact image too large to keep all its indices while counting comes back
     const want = try gpa.dupe(u8, rgba);
     defer gpa.free(want);
     binarize(want);
-    const src = try PixelBuffer.init(rgba, .rgba8, w, h);
+    const src: PixelBuffer = try .init(rgba, .rgba8, w, h);
     // Rows past the kept indices are mapped again.
     try testing.expect(Layout.of(.{}, w, h).?.spill_len < n);
     for ([_]bool{ false, true }) |interlace| {

@@ -4,9 +4,9 @@
 //! bits; the encoder sizes every buffer so that never happens, and checks.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
 
 pub const BitWriter = struct {
     buf: []u8,

@@ -28,14 +28,15 @@
 //!   oracle-compare [N] [SEED] [FORMAT...]   (FORMATs: formats.zig's names; default all)
 
 const std = @import("std");
-const image = @import("image");
+
 const fuzz = @import("fuzz");
-const Oracle = @import("Oracle.zig");
+const image = @import("image");
 const PixelFormat = image.PixelFormat;
-const Tolerance = Oracle.Tolerance;
 
 /// The formats with oracles, from formats.zig.
 const formats = @import("formats.zig");
+const Oracle = @import("Oracle.zig");
+const Tolerance = Oracle.Tolerance;
 
 /// The pixel limit for both sides, so a hostile header cannot make either
 /// allocate much.
@@ -202,7 +203,7 @@ fn decode(comptime D: type, input: []const u8, format: PixelFormat, pixel_gpa: s
     errdefer pixel_gpa.free(pixels);
     const work = try gpa.alloc(u8, config.work_len);
     defer gpa.free(work);
-    const dst = try image.PixelBuffer.init(pixels, format, config.width, config.height);
+    const dst: image.PixelBuffer = try .init(pixels, format, config.width, config.height);
     _ = (d.decodeFrame(dst, work) catch null) orelse {
         pixel_gpa.free(pixels);
         return null;

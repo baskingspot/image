@@ -7,8 +7,8 @@
 //! `[]u16` and a float one as `[]f32` when it is aligned.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 /// How a pixel is laid out in memory: channel order, sample type, and
 /// whether color is premultiplied by alpha.
@@ -247,12 +247,12 @@ test "pixel format layout" {
 
 test "pixel buffer bounds" {
     var mem: [64]u8 = undefined;
-    const pb = try PixelBuffer.init(&mem, .rgba8, 4, 4);
+    const pb: PixelBuffer = try .init(&mem, .rgba8, 4, 4);
     try testing.expectEqual(16, pb.row(3).len);
     try testing.expectError(error.BufferTooSmall, PixelBuffer.init(&mem, .rgba8, 4, 5));
     try testing.expectError(error.BufferTooSmall, PixelBuffer.initStride(&mem, .rgba8, 4, 2, 12));
     // The last row needs only its own pixels, not a whole stride.
-    const strided = try PixelBuffer.initStride(mem[0..56], .rgba8, 2, 4, 16);
+    const strided: PixelBuffer = try .initStride(mem[0..56], .rgba8, 2, 4, 16);
     try testing.expectEqual(8, strided.row(3).len);
     try testing.expectError(error.BufferTooSmall, PixelBuffer.initStride(&mem, .rgba16, std.math.maxInt(u32), 1, 0));
     const s = pb.sub(1, 2, 2, 1);
@@ -263,14 +263,14 @@ test "pixel buffer bounds" {
 
 test "empty rows and subregions need no stride padding" {
     var mem: [4]u8 = undefined;
-    const pb = try PixelBuffer.init(&mem, .gray8, 2, 2);
+    const pb: PixelBuffer = try .init(&mem, .gray8, 2, 2);
     const edge = pb.sub(2, 0, 0, 2);
     try edge.check();
     try testing.expectEqual(0, edge.row(1).len);
 
-    const empty = try PixelBuffer.initStride(&.{}, .gray8, 0, 3, std.math.maxInt(usize));
+    const empty: PixelBuffer = try .initStride(&.{}, .gray8, 0, 3, std.math.maxInt(usize));
     try testing.expectEqual(0, empty.row(2).len);
     try testing.expectEqual(0, empty.sub(0, 2, 0, 1).pixels.len);
-    const single = try PixelBuffer.initStride(&mem, .gray8, 4, 1, std.math.maxInt(usize));
+    const single: PixelBuffer = try .initStride(&mem, .gray8, 4, 1, std.math.maxInt(usize));
     try testing.expectEqual(0, single.sub(1, 1, 3, 0).pixels.len);
 }

@@ -9,9 +9,9 @@
 //! the input ending is `Truncated`.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
 
 const container = @import("container.zig");
 const Source = container.Source;

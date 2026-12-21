@@ -3,10 +3,11 @@
 //! codes, and how a code's lengths are themselves written.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 
 /// The largest color cache the encoder uses.
 pub const max_cache_bits = 10;

@@ -26,9 +26,10 @@
 //! squared RGB difference.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 
 pub const Method = enum { wu, median_cut, octree };
 

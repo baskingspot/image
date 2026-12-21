@@ -2000,7 +2000,7 @@ fn testDecode(file: []const u8, format: PixelFormat, options: Options, out: []u8
     const config = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     _ = (try d.decodeFrame(dst, work)).?;
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
     return config;
@@ -2310,7 +2310,7 @@ test "workLen and crop" {
     for ([_]bool{ false, true }) |crop| {
         var r: Io.Reader = .fixed(file);
         var d: Decoder = .init(&r, .{ .crop = crop });
-        const dst = try PixelBuffer.init(&small, .gray8, 5, 3);
+        const dst: PixelBuffer = try .init(&small, .gray8, 5, 3);
         if (!crop) {
             try testing.expectError(error.SizeMismatch, d.decodeFrame(dst, work));
             continue;

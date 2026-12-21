@@ -2,7 +2,9 @@
 //! from the input, run-length encoded and not.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "tga_encode";

@@ -51,18 +51,18 @@
 //!   image, and the decoder stops after it.
 
 const std = @import("std");
-const builtin = @import("builtin");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+const builtin = @import("builtin");
 
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
-
-const Decoder = @This();
+const decode = @import("../decode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 
 pub const Options = decode.Options;
+
+const Decoder = @This();
 
 pub const Error = decode.Error || error{
     /// A sample is greater than the header's maxval.
@@ -289,10 +289,6 @@ fn mapRead(e: Io.Reader.Error) Error {
         error.EndOfStream => error.Truncated,
         error.ReadFailed => error.ReadFailed,
     };
-}
-
-fn peek(r: *Io.Reader) Error!u8 {
-    return r.peekByte() catch |e| mapRead(e);
 }
 
 fn take(r: *Io.Reader) Error!u8 {
@@ -1051,7 +1047,7 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     const frame = (try d.decodeFrame(dst, &.{})).?;
     try testing.expectEqual(config.width, frame.width);
     try testing.expectEqual(null, try d.decodeFrame(dst, &.{}));
@@ -1221,7 +1217,7 @@ test "image sequences" {
     var r: Io.Reader = .fixed(two ++ " \n");
     var d: Decoder = .init(&r, .{});
     var out: [2]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .gray8, 2, 1);
+    const dst: PixelBuffer = try .init(&out, .gray8, 2, 1);
     try testing.expectEqual(0, (try d.decodeFrame(dst, &.{})).?.index);
     try testing.expectEqualSlices(u8, &.{ 1, 2 }, &out);
     try testing.expectEqual(1, (try d.decodeFrame(dst, &.{})).?.index);

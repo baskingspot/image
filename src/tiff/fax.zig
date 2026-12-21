@@ -12,9 +12,10 @@
 //! (the return to control) end the data. Uncompressed mode is unsupported.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 
 pub const Error = error{
     /// A code that is not in the tables, or a row whose runs or changes go

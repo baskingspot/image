@@ -8,11 +8,12 @@
 //! libwebp and Wuffs is checked by the oracle (test/oracle/webp_encode.zig).
 
 const std = @import("std");
-const image = @import("image");
-const harness = @import("harness.zig");
 
-const webp = image.webp;
+const image = @import("image");
 const PixelBuffer = image.PixelBuffer;
+const webp = image.webp;
+
+const harness = @import("harness.zig");
 
 pub const name = "webp_encode";
 
@@ -67,7 +68,7 @@ fn checkAlpha(input: []const u8, choice: u64) !void {
     const file = alphaFile(&alpha_file, plane[0..n], width, height, @intCast(choice % 10), &alpha_work) catch
         return error.EncodeFailed;
     var r: std.Io.Reader = .fixed(file);
-    var d = webp.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: webp.Decoder = .init(&r, .{ .limits = harness.limits });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.width != width or config.height != height) return error.RoundTripDiffers;
     if (config.work_len > alpha_work.len) return error.RoundTripDiffers;

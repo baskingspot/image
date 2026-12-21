@@ -7,7 +7,9 @@
 //! checksum error.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "png";

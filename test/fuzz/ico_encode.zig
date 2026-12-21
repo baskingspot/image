@@ -2,7 +2,9 @@
 //! entries below 256 by 256 and PNG entries at it.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "ico_encode";

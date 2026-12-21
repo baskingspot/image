@@ -11,17 +11,17 @@
 //! the pixels, as the pixel offset says, up to 256 entries.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
 const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
 const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 const dib = @import("dib.zig");
 
-const Decoder = @This();
-
 pub const Options = decode.Options;
+
+const Decoder = @This();
 
 pub const Error = dib.Error || error{
     /// The pixels are a JPEG stream (`BI_JPEG`). `decodeConfig` leaves the
@@ -183,7 +183,7 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     var r: Io.Reader = .fixed(file);
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     _ = (try d.decodeFrame(dst, &.{})).?;
     try testing.expectEqual(null, try d.decodeFrame(dst, &.{}));
     return config;

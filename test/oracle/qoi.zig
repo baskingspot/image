@@ -25,11 +25,13 @@
 //! differently from qoi.h.
 
 const std = @import("std");
+
 const image = @import("image");
+
+pub const fuzz = @import("fuzz").qoi;
 
 pub const name = "qoi";
 pub const Decoder = image.qoi.Decoder;
-pub const fuzz = @import("fuzz").qoi;
 pub const oracles = [_][]const u8{ "qoi-wuffs", "qoi-qoih" };
 /// Each native format, and one that converts.
 pub const formats = [_]image.PixelFormat{ .rgba8, .rgb8, .bgra8 };

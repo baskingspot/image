@@ -6,8 +6,8 @@
 //! separately, so the shuffles here stay within each half.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
+const builtin = @import("builtin");
 
 /// Sixteen 16-bit lanes.
 pub const Y = @Vector(16, i16);

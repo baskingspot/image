@@ -4,8 +4,8 @@
 //! row, as libtiff allows.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
 pub const Error = error{
     /// The strip's data ended before the rows did.

@@ -6,9 +6,9 @@
 //! by skipping or back through the caller's seeker.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
 const Endian = std.lang.Endian;
+const testing = std.testing;
 
 const decode = @import("../decode.zig");
 

@@ -44,10 +44,12 @@
 //!   libwebp's RGBA canvas with the alpha dropped.
 
 const std = @import("std");
+
 const image = @import("image");
 
-pub const name = "webp";
 pub const fuzz = @import("fuzz").webp;
+
+pub const name = "webp";
 pub const oracles = [_][]const u8{ "webp-libwebp", "webp-wuffs" };
 pub const formats = [_]image.PixelFormat{ .rgba8, .bgra8, .rgb8 };
 

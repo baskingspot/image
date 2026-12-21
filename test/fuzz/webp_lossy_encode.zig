@@ -13,11 +13,13 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
 const PixelBuffer = image.PixelBuffer;
 const PixelFormat = image.PixelFormat;
 const lossy = image.webp.lossy;
+
+const harness = @import("harness.zig");
 
 pub const name = "webp_lossy_encode";
 
@@ -58,7 +60,7 @@ pub fn check(input: []const u8, choice: u64) !void {
     const file = encodeTo(src, options, &file_buf) catch return error.EncodeFailed;
     var r: Io.Reader = .fixed(file);
     var sink: Blobs = .{};
-    var d = image.webp.Decoder.init(&r, .{ .limits = harness.limits, .blob_sink = sink.sink() });
+    var d: image.webp.Decoder = .init(&r, .{ .limits = harness.limits, .blob_sink = sink.sink() });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.width != src.width or config.height != src.height) return error.RoundTripDiffers;
     const want_format: PixelFormat = if (hasAlpha(src)) .rgba8 else .rgb8;

@@ -29,10 +29,13 @@
 //! other processes and for 16-bit formats.
 
 const std = @import("std");
+
+const jpeg_fuzz = @import("fuzz").jpeg;
 const image = @import("image");
 
-pub const name = "jpeg";
 pub const fuzz = @import("fuzz").jpeg;
+
+pub const name = "jpeg";
 pub const oracles = [_][]const u8{ "jpeg-turbo", "jpeg-wuffs" };
 pub const formats = [_]image.PixelFormat{
     .rgb8, .gray8, .rgb16, .gray16, .cmyk8, .cmyk16, .gray_alpha8, .gray_alpha16,
@@ -321,8 +324,6 @@ pub const gain_map = struct {
         }
     };
 };
-
-const jpeg_fuzz = @import("fuzz").jpeg;
 
 /// The JPEG `Decoder` whose one frame is `Metadata.gain_map`: one gray8
 /// byte, 1 or 0.

@@ -21,14 +21,15 @@
 //!   order `pfm_endian` names.
 
 const std = @import("std");
-const builtin = @import("builtin");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+const builtin = @import("builtin");
 
-const encoding = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const encoding = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
 
 /// The Netpbm formats `encode` writes.
 pub const Kind = enum {
@@ -352,8 +353,6 @@ fn floats(w: *Io.Writer, src: PixelBuffer, channels: usize, endian: std.lang.End
     }
 }
 
-const Decoder = @import("Decoder.zig");
-
 /// Encodes `src` and decodes the file back as `format`.
 fn roundTrip(src: PixelBuffer, options: EncodeOptions, file: []u8, format: PixelFormat, out: []u8) ![]const u8 {
     var w: Io.Writer = .fixed(file);
@@ -370,9 +369,9 @@ test "headers" {
     var file: [256]u8 = undefined;
     var out: [64]u8 = undefined;
     var px = [_]u8{ 0, 1, 2, 253, 254, 255 };
-    const gray = try PixelBuffer.init(&px, .gray8, 3, 2);
-    const rgb = try PixelBuffer.init(&px, .rgb8, 2, 1);
-    const ga = try PixelBuffer.init(&px, .gray_alpha8, 3, 1);
+    const gray: PixelBuffer = try .init(&px, .gray8, 3, 2);
+    const rgb: PixelBuffer = try .init(&px, .rgb8, 2, 1);
+    const ga: PixelBuffer = try .init(&px, .gray_alpha8, 3, 1);
     try testing.expectEqualStrings("P5\n3 2\n255\n" ++ px, try roundTrip(gray, .{}, &file, .gray8, &out));
     try testing.expectEqualStrings("P6\n2 1\n255\n" ++ px, try roundTrip(rgb, .{}, &file, .rgb8, &out));
     try testing.expectEqualStrings(
@@ -392,7 +391,7 @@ test "headers" {
     try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 255, 255, 255 }, out[0..6]);
     // 16-bit samples are big endian.
     const wide = [_]u16{ 0x0102, 0xfffe };
-    const g16 = try PixelBuffer.init(@constCast(std.mem.sliceAsBytes(&wide)), .gray16, 2, 1);
+    const g16: PixelBuffer = try .init(@constCast(std.mem.sliceAsBytes(&wide)), .gray16, 2, 1);
     try testing.expectEqualStrings("P5\n2 1\n65535\n\x01\x02\xff\xfe", try roundTrip(g16, .{}, &file, .gray16, &out));
     try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&wide), out[0..4]);
     // round(v * 1000 / 65535): 258 / 65.535 is 3.94 and 65534 is 999.98.
@@ -401,7 +400,7 @@ test "headers" {
     // An 8-bit maxval scales the 16-bit sample itself: 511 / 257 is 1.99,
     // where its high byte is 1.
     const mid = [_]u16{ 511, 0x8000 };
-    const m16 = try PixelBuffer.init(@constCast(std.mem.sliceAsBytes(&mid)), .gray16, 2, 1);
+    const m16: PixelBuffer = try .init(@constCast(std.mem.sliceAsBytes(&mid)), .gray16, 2, 1);
     const p5_8 = try roundTrip(m16, .{ .maxval = 255 }, &file, .gray8, &out);
     try testing.expectEqualStrings("P5\n2 1\n255\n\x02\x80", p5_8);
     var w: Io.Writer = .fixed(&file);
@@ -412,7 +411,7 @@ test "PFM" {
     var file: [256]u8 = undefined;
     var out: [64]u8 = undefined;
     const px = [_]f32{ 0.5, 0.25, 2, 0.75, 0, 1, -1, 1 };
-    const src = try PixelBuffer.init(@constCast(std.mem.sliceAsBytes(&px)), .rgba_f32, 1, 2);
+    const src: PixelBuffer = try .init(@constCast(std.mem.sliceAsBytes(&px)), .rgba_f32, 1, 2);
     const file_le = try roundTrip(src, .{ .kind = .pfm }, &file, .rgba_f32, &out);
     // The bottom row first, alpha dropped.
     try testing.expectEqualStrings("PF\n1 2\n-1.0\n", file_le[0..12]);
@@ -424,9 +423,9 @@ test "PFM" {
     try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&want), out[0..32]);
     // Gray sources are Pf; floats default to a 16-bit PAM, alpha kept.
     const g = [_]u8{ 0, 255 };
-    const gray = try PixelBuffer.init(@constCast(&g), .gray8, 2, 1);
+    const gray: PixelBuffer = try .init(@constCast(&g), .gray8, 2, 1);
     const pf = try roundTrip(gray, .{ .kind = .pfm }, &file, .rgba_f32, &out);
-    try testing.expect(std.mem.startsWith(u8, pf, "Pf\n2 1\n-1.0\n"));
+    try testing.expectStringStartsWith(pf, "Pf\n2 1\n-1.0\n");
     const pam = "P7\nWIDTH 1\nHEIGHT 2\nDEPTH 4\nMAXVAL 65535\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
-    try testing.expect(std.mem.startsWith(u8, try roundTrip(src, .{}, &file, .rgba16, &out), pam));
+    try testing.expectStringStartsWith(try roundTrip(src, .{}, &file, .rgba16, &out), pam);
 }

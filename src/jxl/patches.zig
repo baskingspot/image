@@ -87,7 +87,7 @@ pub fn read(
     refs: *const [4]?Source,
 ) Error!Dictionary {
     const num_ec = image.num_ec;
-    const code = try entropy.Code.read(br, arena, num_contexts);
+    const code: entropy.Code = try .read(br, arena, num_contexts);
     var r: entropy.Reader = try .init(&code, br, arena, 0, entropy.window_size);
     const px = xsize * ysize;
     const max_refs = 1024 + px / 4;

@@ -10,8 +10,8 @@
 //! Private to PNG until `compress` exports its CRC-32 (docs/slop/png.md).
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
+const builtin = @import("builtin");
 
 const poly: u32 = 0xEDB8_8320;
 

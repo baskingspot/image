@@ -6,8 +6,8 @@
 const std = @import("std");
 const testing = std.testing;
 
-const Arena = @import("Arena.zig");
 const vfill = @import("../fill.zig").fill;
+const Arena = @import("Arena.zig");
 const headers = @import("headers.zig");
 
 pub const Error = Arena.Error;

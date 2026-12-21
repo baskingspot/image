@@ -6,21 +6,21 @@
 const std = @import("std");
 const testing = std.testing;
 
-const BitReader = @import("BitReader.zig");
-const entropy = @import("entropy.zig");
 const Arena = @import("Arena.zig");
+const BitReader = @import("BitReader.zig");
+const color = @import("color.zig");
+const entropy = @import("entropy.zig");
+const filters = @import("filters.zig");
 const headers = @import("headers.zig");
 const modular = @import("modular.zig");
-const vardct = @import("vardct.zig");
-const upsample = @import("upsample.zig");
 const noise = @import("noise.zig");
 const patches = @import("patches.zig");
-const splines = @import("splines.zig");
-pub const PatchSource = patches.Source;
 const quant = @import("quant.zig");
-const color = @import("color.zig");
-const filters = @import("filters.zig");
+const splines = @import("splines.zig");
+const upsample = @import("upsample.zig");
+const vardct = @import("vardct.zig");
 
+pub const PatchSource = patches.Source;
 pub const Error = vardct.Error;
 
 const max_toc_entries = 65536;
@@ -78,7 +78,7 @@ fn permContext(v: u32) usize {
 /// Reads a permutation of `order.len` entries as Lehmer codes.
 fn readPermutation(br: *BitReader, arena: *Arena, order: []u32) Error!void {
     const size: u32 = @intCast(order.len);
-    const code = try entropy.Code.read(br, arena, 8);
+    const code: entropy.Code = try .read(br, arena, 8);
     var r: entropy.Reader = try .init(&code, br, arena, 0, size + 1);
     const end = try r.read(br, permContext(size));
     if (end > size) return error.BadHeader;

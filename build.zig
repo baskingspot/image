@@ -23,7 +23,7 @@ pub fn build(b: *std.Build) void {
     // Every step below needs testingx, which is lazy so a consumer never
     // fetches it. On the first configure pass it is not fetched yet, and the
     // build system fetches it and reruns this script.
-    const testingx = b.lazyDependency("testingx", .{ .target = target }) orelse return;
+    const testingx = b.dependencyLazy("testingx", .{ .target = target }) catch return;
     const runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx.path("src/runner.zig"),
         .mode = .simple,

@@ -23,11 +23,12 @@
 //! the chroma upsampler's, and per-macroblock contexts for one row.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
-const tables = @import("vp8_tables.zig");
-const vfill = @import("../fill.zig").fill;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
+const tables = @import("vp8_tables.zig");
 
 pub const Error = error{
     ReadFailed,
@@ -722,10 +723,6 @@ fn inverseWht(in: *const [16]i16, out: *[16][16]i16) void {
     }
 }
 
-fn mulhi(x: i16, k: i16) i16 {
-    return @intCast((@as(i32, x) * k) >> 16);
-}
-
 fn clamp255(v: i32) u8 {
     return @intCast(std.math.clamp(v, 0, 255));
 }
@@ -1244,7 +1241,7 @@ fn filterSeg(comptime kind: EdgeKind, s: *Seg, limit: u32, il: u32, thresh: u32)
 
 /// A horizontal luma edge at `at`.
 fn lumaH(comptime kind: EdgeKind, buf: []u8, at: usize, stride: usize, limit: u32, il: u32, thresh: u32) void {
-    var s = Seg.loadRows(buf, at, stride);
+    var s: Seg = .loadRows(buf, at, stride);
     filterSeg(kind, &s, limit, il, thresh);
     s.storeRows(buf, at, stride);
 }
@@ -1253,13 +1250,13 @@ fn lumaH(comptime kind: EdgeKind, buf: []u8, at: usize, stride: usize, limit: u3
 fn lumaV(comptime kind: EdgeKind, buf: []u8, at: usize, stride: usize, limit: u32, il: u32, thresh: u32) void {
     var rows: [lanes][]u8 = undefined;
     for (&rows, 0..) |*r, i| r.* = buf[at + i * stride - 4 ..][0..8];
-    var s = Seg.loadCols(rows);
+    var s: Seg = .loadCols(rows);
     filterSeg(kind, &s, limit, il, thresh);
     s.storeCols(rows);
 }
 
 fn chromaH(comptime kind: EdgeKind, u: []u8, v: []u8, at: usize, stride: usize, limit: u32, il: u32, thresh: u32) void {
-    var s = Seg.loadRows2(u, v, at, stride);
+    var s: Seg = .loadRows2(u, v, at, stride);
     filterSeg(kind, &s, limit, il, thresh);
     s.storeRows2(u, v, at, stride);
 }
@@ -1270,7 +1267,7 @@ fn chromaV(comptime kind: EdgeKind, u: []u8, v: []u8, at: usize, stride: usize, 
         rows[i] = u[at + i * stride - 4 ..][0..8];
         rows[8 + i] = v[at + i * stride - 4 ..][0..8];
     }
-    var s = Seg.loadCols(rows);
+    var s: Seg = .loadCols(rows);
     filterSeg(kind, &s, limit, il, thresh);
     s.storeCols(rows);
 }
@@ -1717,7 +1714,7 @@ fn emitRows(
 
 test "frame header" {
     const ok = "\x50\x05\x00\x9d\x01\x2a\x10\x00\x08\x40";
-    const h = try FrameHeader.parse(ok, 100);
+    const h: FrameHeader = try .parse(ok, 100);
     try testing.expectEqual(16, h.width);
     try testing.expectEqual(8, h.height);
     try testing.expectEqual(0x50 >> 5 | 0x05 << 3, h.first_part_size);
@@ -1735,7 +1732,7 @@ test "vertical edges transpose" {
     for (&buf, 0..) |*b, i| b.* = @truncate(i * 7 + 3);
     var rows: [lanes][]u8 = undefined;
     for (&rows, 0..) |*r, i| r.* = buf[8 * i ..][0..8];
-    var s = Seg.loadCols(rows);
+    var s: Seg = .loadCols(rows);
     for (0..8) |k| {
         const col: [lanes]u8 = s.v[k];
         for (0..lanes) |i| try testing.expectEqual(buf[8 * i + k], col[i]);

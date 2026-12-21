@@ -10,14 +10,14 @@
 //! after `image.convert` to straight RGBA or RGB.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const encoding = @import("../encode.zig");
-const Transfer = @import("../decode.zig").Transfer;
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const Transfer = @import("../decode.zig").Transfer;
+const encoding = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 const Decoder = @import("Decoder.zig");
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
@@ -223,7 +223,7 @@ test "known answers: qoi.h encoder bytes for RGB and RGBA across spans" {
         const work = try gpa.alloc(u8, (try d.decodeConfig()).work_len);
         defer gpa.free(work);
         var pixels: [32 * 32 * 4]u8 = undefined;
-        const src = try PixelBuffer.init(&pixels, fmt, 32, 32);
+        const src: PixelBuffer = try .init(&pixels, fmt, 32, 32);
         try testing.expect(try d.decodeFrame(src, work) != null);
         var out: [8192]u8 = undefined;
         try testing.expectEqualSlices(u8, want, try testEncode(src, &out));
@@ -281,7 +281,7 @@ test "a fixed writer of exactly the file's size" {
     var px: [40 * 4]u8 = undefined;
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     prng.random().bytes(&px);
-    const src = try PixelBuffer.init(&px, .rgba8, 40, 1);
+    const src: PixelBuffer = try .init(&px, .rgba8, 40, 1);
     var big: [512]u8 = undefined;
     const file = try testEncode(src, &big);
     var exact: [512]u8 = undefined;
@@ -320,7 +320,7 @@ test "round trips through the decoder" {
     for ([_][2]u32{ .{ 40, 40 }, .{ 80, 60 } }) |size| {
         for ([_]PixelFormat{ .rgba8, .rgb8 }) |format| {
             const len = PixelBuffer.len(format, size[0], size[1]).?;
-            const src = try PixelBuffer.init(px[0..len], format, size[0], size[1]);
+            const src: PixelBuffer = try .init(px[0..len], format, size[0], size[1]);
             const encoded = try testEncode(src, &file);
             var r: Io.Reader = .fixed(encoded);
             var d: Decoder = .init(&r, .{});
@@ -330,7 +330,7 @@ test "round trips through the decoder" {
             const row = len / size[1];
             const stride = row + format.bytesPerPixel();
             for (0..size[1]) |y| @memcpy(wide[y * stride ..][0..row], px[y * row ..][0..row]);
-            const strided = try PixelBuffer.initStride(wide[0 .. stride * size[1]], format, size[0], size[1], stride);
+            const strided: PixelBuffer = try .initStride(wide[0 .. stride * size[1]], format, size[0], size[1], stride);
             try testing.expectEqualSlices(u8, encoded, try testEncode(strided, &file2));
         }
     }

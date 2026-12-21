@@ -14,10 +14,12 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
 const PixelBuffer = image.PixelBuffer;
 const PixelFormat = image.PixelFormat;
+
+const harness = @import("harness.zig");
 
 pub const name = "jpeg_encode";
 
@@ -81,7 +83,7 @@ pub fn check(input: []const u8, choice: u64) !void {
     if (!std.mem.eql(u8, file, files[1][0..drip.len])) return error.ChunkedWriterDiffers;
 
     var r: Io.Reader = .fixed(file);
-    var d = image.jpeg.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: image.jpeg.Decoder = .init(&r, .{ .limits = harness.limits });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.width != width or config.height != height) return error.RoundTripDiffers;
     const native: PixelFormat = if (format.isGray()) .gray8 else .rgb8;

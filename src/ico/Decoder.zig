@@ -28,13 +28,14 @@
 //! (`png.Decoder.maxWorkLen`, plan.md decision 37).
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const dib = @import("../bmp/dib.zig");
+const decode = @import("../decode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const PngDecoder = @import("../png/Decoder.zig");
 
 /// One directory entry.
 pub const Entry = struct {
@@ -436,7 +437,7 @@ fn testAll(file: []const u8, seek: bool) !void {
     try testing.expectEqual(1, config.height);
     try testing.expectEqual(2, config.frame_count);
     var out: [8]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 2, 1);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 2, 1);
     const a = (try d.decodeFrame(dst, &.{})).?;
     try testing.expectEqual(0, a.index);
     try testing.expectEqualSlices(u8, &want_a, &out);
@@ -456,7 +457,7 @@ test "an entry behind the reader needs a seeker" {
     var d: TestDecoder = .init(&r, .{});
     _ = try d.decodeConfig();
     var out: [8]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 2, 1);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 2, 1);
     _ = try d.decodeFrame(dst, &.{});
     try testing.expectError(error.EntryBehind, d.decodeFrame(dst, &.{}));
     try testing.expectError(error.EntryBehind, d.decodeFrame(dst, &.{}));
@@ -470,7 +471,7 @@ test "decodeFrameConfig announces each frame" {
             var d: TestDecoder = .init(&r, .{ .seeker = if (reversed) .fixed(&r) else null, .entry = pick });
             const config = try d.decodeConfig();
             var out: [8]u8 = undefined;
-            const dst = try PixelBuffer.init(&out, .rgba8, config.width, config.height);
+            const dst: PixelBuffer = try .init(&out, .rgba8, config.width, config.height);
             var n: u32 = 0;
             while (try d.decodeFrameConfig()) |next| : (n += 1) {
                 try testing.expectEqual(next, (try d.decodeFrameConfig()).?);
@@ -540,8 +541,6 @@ test "malformed files" {
     _ = try d.decodeConfig();
     try testing.expectError(error.EntryTooLarge, d.decodeFrame(try PixelBuffer.init(&out, .rgba8, 1, 1), &.{}));
 }
-
-const PngDecoder = @import("../png/Decoder.zig");
 const PngTestDecoder = Generic(PngDecoder);
 
 /// A 2 by 1 RGBA PNG: (1, 2, 3, 4) and (5, 6, 7, 8).
@@ -563,7 +562,7 @@ fn testDecodePng(comptime D: type, file: []const u8, options: D.Options, out: []
     const config = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
-    const dst = try PixelBuffer.init(out, .rgba8, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, .rgba8, config.width, config.height);
     _ = (try d.decodeFrame(dst, work)).?;
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
     return config;
@@ -604,7 +603,7 @@ test "a picked or only PNG entry decodes through image.png, IEND included" {
         try testing.expectEqual(PngDecoder.maxWorkLen(16).?, c.work_len);
         const work = try testing.allocator.alloc(u8, c.work_len);
         defer testing.allocator.free(work);
-        const dst = try PixelBuffer.init(&big, .rgba8, 16, 16);
+        const dst: PixelBuffer = try .init(&big, .rgba8, 16, 16);
         try testing.expectEqual(decode.Frame{
             .index = 0,
             .width = 2,

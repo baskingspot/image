@@ -9,7 +9,9 @@
 //! decoder reads as some sequence of decisions.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "jpeg";
@@ -53,11 +55,11 @@ fn checkContainer(input: []const u8, choice: u64) !void {
     if (choice >> 41 & 1 == 0 or config.work_len > container_work.len) return;
     const w: u32 = @intCast(1 + (choice >> 8) % config.width);
     const h: u32 = @intCast(1 + (choice >> 24) % config.height);
-    const whole = try image.PixelBuffer.init(&whole_pixels, config.native, config.width, config.height);
+    const whole: image.PixelBuffer = try .init(&whole_pixels, config.native, config.width, config.height);
     r = .fixed(input);
     var a: D = .init(&r, .{ .limits = harness.limits });
     const want = a.decodeFrame(whole, container_work[0..config.work_len]);
-    const cropped = try image.PixelBuffer.init(&cropped_pixels, config.native, w, h);
+    const cropped: image.PixelBuffer = try .init(&cropped_pixels, config.native, w, h);
     r = .fixed(input);
     var b: D = .init(&r, .{ .limits = harness.limits, .crop = true });
     const got = b.decodeFrame(cropped, container_work[0..config.work_len]);
@@ -176,10 +178,6 @@ const Table = struct {
             }
             code <<= 1;
         }
-    }
-
-    fn has(t: *const Table, sym: u8) bool {
-        return t.len[sym] != 0;
     }
 
     fn write(t: *const Table, b: *Bits, sym: u8) void {

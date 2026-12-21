@@ -30,12 +30,13 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const simd = @import("simd.zig");
-const Y = simd.Y;
 const D = simd.D;
 const madd = simd.madd;
 const pack = simd.pack;
 const unpack = simd.unpack;
+const Y = simd.Y;
 
 /// The largest sum of dequantized coefficient magnitudes that the 32-bit
 /// path takes. The largest weight of one coefficient on any intermediate

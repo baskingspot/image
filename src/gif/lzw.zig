@@ -14,10 +14,10 @@
 //! buffer with room to spare.
 
 const std = @import("std");
-const testing = std.testing;
-const print = std.debug.print;
 const assert = std.debug.assert;
+const print = std.debug.print;
 const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
 /// The most entries a table holds, and so the longest string a code can
 /// name.

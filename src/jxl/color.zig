@@ -38,7 +38,7 @@ pub const Xyb = struct {
         if (!c.want_icc) {
             if (c.space != .grey and c.primaries != .srgb) return error.Unsupported;
             if (c.white_point != .d65) return error.Unsupported;
-            x.tf = try Tf.of(c);
+            x.tf = try .of(c);
         }
         if (x.grey) {
             // Luma from linear sRGB.

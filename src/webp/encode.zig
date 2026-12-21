@@ -12,21 +12,23 @@
 //! simple (one VP8L chunk) unless metadata needs VP8X.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const builtin = @import("builtin");
-const testing = std.testing;
+const assert = std.debug.assert;
 const print = std.debug.print;
 const Io = std.Io;
-const assert = std.debug.assert;
+const testing = std.testing;
+const builtin = @import("builtin");
 
-const shared = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const shared = @import("../encode.zig");
+const vfill = @import("../fill.zig").fill;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const alpha_decode = @import("alpha.zig");
+const Decoder = @import("Decoder.zig");
 const codes = @import("encode_codes.zig");
+const entropy = @import("encode_entropy.zig");
 const lz77 = @import("encode_lz77.zig");
 const transform = @import("encode_transform.zig");
-const entropy = @import("encode_entropy.zig");
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 // ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
@@ -581,7 +583,7 @@ const Encoding = struct {
 
     /// Chooses the transforms and codes for `source` into `e.st`.
     fn run(e: *Encoding, source: Source, width: u32, height: u32, effort: u4, work: []u8) EncodeError!void {
-        var plan = Plan.of(effort);
+        var plan: Plan = .of(effort);
         // An alpha plane's shapes repeat from the left and above: the far
         // matches a hash chain finds lead the parse to costlier codes, and
         // without them the stream is 5-9% smaller, and faster.
@@ -1069,9 +1071,6 @@ fn shannon(counts: []const u32) f64 {
 
 // Tests ------------------------------------------------------------------
 
-const Decoder = @import("Decoder.zig");
-const alpha_decode = @import("alpha.zig");
-
 fn testEncode(src: PixelBuffer, options: EncodeOptions, out: []u8) ![]u8 {
     const work = try testing.allocator.alloc(u8, workLen(options, src.width, src.height).?);
     defer testing.allocator.free(work);
@@ -1140,7 +1139,7 @@ test "round trips through the decoder at every effort" {
     for (cases) |c| {
         const len = c.w * c.h * 4;
         testImage(px[0..len], c.w, c.colors, random);
-        const src = try PixelBuffer.init(px[0..len], .bgra8, c.w, c.h);
+        const src: PixelBuffer = try .init(px[0..len], .bgra8, c.w, c.h);
         for (0..10) |effort| {
             errdefer print("{d}x{d} colors {d} effort {d}\n", .{ c.w, c.h, c.colors, effort });
             const encoded = try testEncode(src, .{ .effort = @intCast(effort) }, file);
@@ -1153,7 +1152,7 @@ test "round trips through the decoder at every effort" {
 test "metadata makes an extended file" {
     var px: [4 * 4 * 4]u8 = @splat(0x80);
     px[3] = 0;
-    const src = try PixelBuffer.init(&px, .bgra8, 4, 4);
+    const src: PixelBuffer = try .init(&px, .bgra8, 4, 4);
     var file: [512]u8 = undefined;
     const encoded = try testEncode(src, .{ .icc = "icc", .exif = "MM\x00\x2a", .xmp = "<x/>" }, &file);
     try testing.expectEqualStrings("VP8X", encoded[12..16]);

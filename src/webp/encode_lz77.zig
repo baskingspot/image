@@ -10,8 +10,9 @@
 //! outnumber the pixels.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
 const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 const codes = @import("encode_codes.zig");
 
 pub const copy_flag: u32 = 0x8000_0000;
@@ -208,7 +209,7 @@ const Known = struct {
 /// starts empty, every entry `none`, and is left empty.
 pub fn findMatches(px: []const u32, width: u32, params: Params, chain: Chain, matches: []u32) void {
     const n = px.len;
-    const dists = Distances.init(width);
+    const dists: Distances = .init(width);
     const mask = chain.ring.len - 1;
     var prev: u32 = 0;
     // The first pixel of the run of equal pixels that pixel `i` is in.
@@ -397,7 +398,7 @@ pub fn parseOptimal(
     cost: []f32,
 ) usize {
     const n = px.len;
-    const dists = Distances.init(width);
+    const dists: Distances = .init(width);
     const c = cache[0 .. @as(usize, 1) << cache_bits];
     @memset(c, 0);
     // `from` holds, at each pixel, the token that ends there, packed as in
@@ -585,7 +586,7 @@ test Distances {
     // Every code from 1 to 120 maps back to its own distance, and a
     // distance far away needs no neighborhood code.
     for ([_]u32{ 1, 2, 3, 7, 8, 9, 16, 17, 100, 16384 }) |w| {
-        const d = Distances.init(w);
+        const d: Distances = .init(w);
         for (plane, 1..) |xy, c| {
             const raw = @as(i64, xy[0]) + @as(i64, xy[1]) * w;
             const dist: u32 = if (raw < 1) 1 else @intCast(raw);
@@ -596,7 +597,7 @@ test Distances {
             try testing.expectEqual(dist, if (back_raw < 1) 1 else @as(u32, @intCast(back_raw)));
         }
     }
-    const d = Distances.init(1000);
+    const d: Distances = .init(1000);
     try testing.expectEqual(1, d.code(1000));
     try testing.expectEqual(2, d.code(1));
     try testing.expectEqual(50_000 + 120, d.code(50_000));

@@ -3,8 +3,8 @@
 //! a point, so per-group state reuses the same bytes.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 const Arena = @This();
 

@@ -12,11 +12,13 @@
 
 const std = @import("std");
 const testing = std.testing;
-const tables = @import("vp8_encode_tables.zig");
-const dsp = @import("vp8_encode_dsp.zig");
+
 const coder = @import("vp8_encode_bool.zig");
-const zigzag = tables.zigzag;
+const dsp = @import("vp8_encode_dsp.zig");
+const tables = @import("vp8_encode_tables.zig");
 const bands = tables.bands;
+const zigzag = tables.zigzag;
+
 const U32x = @Vector(16, u32);
 const I32x = @Vector(16, i32);
 

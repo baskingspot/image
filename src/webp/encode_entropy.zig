@@ -7,12 +7,13 @@
 //! others.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
+const assert = std.debug.assert;
 const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 const codes = @import("encode_codes.zig");
 const lz77 = @import("encode_lz77.zig");
 const transform = @import("encode_transform.zig");
-const assert = std.debug.assert;
 
 /// Symbols across a group's five codes, in `codes.offsets` order.
 const symbols = codes.max_green + 768 + 40;
@@ -157,7 +158,7 @@ pub fn cluster(in: Input) usize {
     const tiles = @as(usize, tw) * th;
     assert(in.bits <= 7);
     assert(in.max_groups <= 1024);
-    var m = Mem.init(in.mem, tiles, tw, in.px.len, in.max_groups);
+    var m: Mem = .init(in.mem, tiles, tw, in.px.len, in.max_groups);
     m.histos = in.histos;
 
     // Each tile's symbols as a list of counts, and its bits per pixel on

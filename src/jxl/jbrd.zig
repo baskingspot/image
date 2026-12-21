@@ -16,9 +16,9 @@
 //! the work memory, and once into it.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
 
 const brotli = @import("compress").brotli;
 
@@ -765,7 +765,7 @@ pub fn write(w: *Io.Writer, j: *Jbrd, img: *const Image, scratch: []u8) WriteErr
                 try w.writeByte(h.slot);
                 try w.writeAll(&counts);
                 try w.writeAll(h.values);
-                const table = try Code.build(h);
+                const table: Code = try .build(h);
                 if (h.slot & 0x10 != 0) st.ac[h.slot & 3] = table else st.dc[h.slot & 3] = table;
             }
         },

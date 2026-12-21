@@ -121,7 +121,6 @@ fn splat(comptime T: type, v: f32) T {
 }
 
 const lanes = 4;
-const V = @Vector(lanes, f32);
 
 /// The inverse DCT down each column of `m`, `rows` by `cols`, in place.
 fn columns(comptime rows: usize, comptime cols: usize, m: *[rows * cols]f32) void {

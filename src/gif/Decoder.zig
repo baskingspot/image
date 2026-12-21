@@ -823,7 +823,7 @@ test "a still image, in order and interlaced, through any reader" {
                 .metadata = .empty,
             }, config);
             var out: [w * h * 4]u8 = undefined;
-            const dst = try PixelBuffer.init(&out, .rgba8, w, h);
+            const dst: PixelBuffer = try .init(&out, .rgba8, w, h);
             const f = (try d.decodeFrame(dst, work)).?;
             try testing.expectEqual(decode.Frame{
                 .width = w,
@@ -902,7 +902,7 @@ test "an animation: regions, transparency, disposal, timing, and the loop count"
     try testing.expectEqual(3, config.loop_count);
     var out: [4 * 3 * 4]u8 = undefined;
     @memset(&out, 0xee);
-    const dst = try PixelBuffer.init(&out, .rgba8, 4, 3);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 4, 3);
     const centi = decode.flicks_per_second / 100;
 
     // Restore to previous on the first frame is reported as background.
@@ -1038,7 +1038,7 @@ test "too much LZW data: TooMuchData, or dropped with ignore_too_much_data" {
             var r: Io.Reader = .fixed(file);
             var d: Decoder = .init(&r, .{ .ignore_too_much_data = lax });
             _ = try d.decodeConfig();
-            const dst = try PixelBuffer.init(out, .rgba8, 2, 2);
+            const dst: PixelBuffer = try .init(out, .rgba8, 2, 2);
             while (try d.decodeFrame(dst, w)) |_| {}
         }
     };
@@ -1209,7 +1209,7 @@ test "ICC and XMP blobs, before and after the frames, through any reader" {
             };
             try testing.expectEqual(before, config.metadata);
             var out: [8]u8 = undefined;
-            const dst = try PixelBuffer.init(&out, .rgba8, 2, 1);
+            const dst: PixelBuffer = try .init(&out, .rgba8, 2, 1);
             while (try d.decodeFrame(dst, work)) |_| {}
             try testing.expectEqual(before, (try d.decodeConfig()).metadata);
             var final = config;
@@ -1303,7 +1303,7 @@ test "errors, and they stick" {
         var r: Io.Reader = .fixed(t.bytes.items);
         var d: Decoder = .init(&r, .{});
         var out: [16]u8 = undefined;
-        const dst = try PixelBuffer.init(&out, .rgba8, 2, 2);
+        const dst: PixelBuffer = try .init(&out, .rgba8, 2, 2);
         const got = blk: {
             _ = d.decodeConfig() catch |e| break :blk e;
             while (d.decodeFrame(dst, work) catch |e| break :blk e) |_| {}
@@ -1342,7 +1342,7 @@ test "limits: frames, frame size, and buffers" {
     try t.frame(100, 100, 3, 2, &.{ 0, 1, 1, 0, 1, 1 }, .{ .min_bits = 2 });
     try t.put("\x3b");
     var out: [16]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 2, 2);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 2, 2);
 
     var r: Io.Reader = .fixed(t.bytes.items);
     var d: Decoder = .init(&r, .{ .limits = .{ .max_frames = 2 } });

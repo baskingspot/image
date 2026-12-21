@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const simd = @import("simd.zig");
 
 /// How one component reaches the output's resolution.

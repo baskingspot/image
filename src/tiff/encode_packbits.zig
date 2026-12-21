@@ -11,9 +11,11 @@
 //! (test/oracle/tiff_encode.zig).
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
+
+const packbits = @import("packbits.zig");
 
 /// The most bytes `encodeRow` writes for a row of `n` bytes. Repeat
 /// packets cost at most their bytes, and each literal packet one byte
@@ -73,8 +75,6 @@ fn literal(bytes: []const u8, dst: []u8, at_in: usize) usize {
     }
     return at;
 }
-
-const packbits = @import("packbits.zig");
 
 fn roundTrip(row: []const u8) !usize {
     var z: [bound(1000)]u8 = undefined;

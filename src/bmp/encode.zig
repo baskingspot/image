@@ -3,13 +3,14 @@
 //! contract.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
 const EncodeError = @import("../encode.zig").Error;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
 
 // ast-grep-ignore: public-struct-field-default -- options bag: format defaults to the source's
 // ast-grep-ignore: public-struct-field-default -- options bag: format defaults to the source's
@@ -240,8 +241,6 @@ const Table = struct {
     }
 };
 
-const Decoder = @import("Decoder.zig");
-
 fn testRoundTrip(src: PixelBuffer, options: Options, file: []u8, out: []u8) !usize {
     var w: Io.Writer = .fixed(file);
     try encode(&w, src, options, &.{});
@@ -294,7 +293,7 @@ test "an indexed file holds at most 256 colors" {
     for (0..257) |i| px[i * 3 ..][0..3].* = .{ @truncate(i), @intCast(i >> 8), 0 };
     var file: [4096]u8 = undefined;
     var w: Io.Writer = .fixed(&file);
-    const src = try PixelBuffer.init(&px, .rgb8, 257, 1);
+    const src: PixelBuffer = try .init(&px, .rgb8, 257, 1);
     try testing.expectError(error.TooManyColors, encode(&w, src, .{ .format = .indexed8 }, &.{}));
     px[256 * 3 ..][0..3].* = .{ 0, 0, 0 };
     w = .fixed(&file);

@@ -4,8 +4,9 @@
 //! sizes (bench/c/stb-resize.c).
 
 const image = @import("image");
-const input = @import("input.zig");
 const PixelFormat = image.PixelFormat;
+
+const input = @import("input.zig");
 
 pub const ops = .{
     .{ "resize-gray8-quarter", Resize(.gray8, .quarter, .linear).run },

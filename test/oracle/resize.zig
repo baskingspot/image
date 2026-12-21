@@ -40,9 +40,11 @@
 //! formats above take any alpha.
 
 const std = @import("std");
+
+const request = @import("fuzz").resize;
 const image = @import("image");
 const PixelFormat = image.PixelFormat;
-const request = @import("fuzz").resize;
+
 const adaptRequest = adapt;
 
 pub const name = "resize";

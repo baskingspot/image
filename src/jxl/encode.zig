@@ -18,22 +18,24 @@
 //!   weighted predictor, the samples, and the tree's size.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
 const print = std.debug.print;
+const Io = std.Io;
 const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
-const shared = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const shared = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
 const BitWriter = @import("encode_bits.zig").BitWriter;
-const Bump = @import("encode_mem.zig").Bump;
 const ent = @import("encode_entropy.zig");
+const Token = ent.Token;
+const Bump = @import("encode_mem.zig").Bump;
 const mod = @import("encode_modular.zig");
 const Plane = mod.Plane;
-const Token = ent.Token;
+const test_work = @import("test_work.zig");
 
 /// How hard the encoder works to make the file small.
 pub const Effort = enum {
@@ -1149,7 +1151,7 @@ fn encodeImpl(
             stored += n;
         }
     }
-    const code = try ent.Code.build(mem, &hist, .{ .max_clusters = maxClusters(lay.w, lay.h) });
+    const code: ent.Code = try .build(mem, &hist, .{ .max_clusters = maxClusters(lay.w, lay.h) });
 
     // The sections.
     var bw: BitWriter = .init(out_buf);
@@ -1165,7 +1167,7 @@ fn encodeImpl(
         const tt = tree.tokens(try mem.alloc(Token, tree.nodes.len * 5));
         var th: ent.Histograms = try .init(mem, 6);
         th.addTokens(tt, .{});
-        const tcode = try ent.Code.build(mem, &th, .{});
+        const tcode: ent.Code = try .build(mem, &th, .{});
         try tcode.write(&bw, mem);
         tcode.encode(&bw, tt, scratch);
     }
@@ -1322,12 +1324,9 @@ fn sortPalette(pal: *Palette) void {
 
 // Tests: images round trip through our decoder.
 
-const Decoder = @import("Decoder.zig");
-const test_work = @import("test_work.zig");
-
 fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, effort: Effort) !void {
     const gpa = testing.allocator;
-    const src = try PixelBuffer.init(@constCast(pixels), format, width, height);
+    const src: PixelBuffer = try .init(@constCast(pixels), format, width, height);
     const len = workLen(.{ .effort = effort }, width, height).?;
     const work = try test_work.alloc(len);
     defer test_work.free(work);
@@ -1337,7 +1336,7 @@ fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, e
     const file = aw.written();
 
     var r: Io.Reader = .fixed(file);
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     try testing.expectEqual(width, config.width);
     try testing.expectEqual(height, config.height);
@@ -1348,7 +1347,7 @@ fn roundTrip(format: PixelFormat, width: u32, height: u32, pixels: []const u8, e
     defer gpa.free(want);
     const dwork = try test_work.alloc(config.work_len);
     defer test_work.free(dwork);
-    const dst = try PixelBuffer.init(got, config.native, width, height);
+    const dst: PixelBuffer = try .init(got, config.native, width, height);
     _ = try d.decodeFrame(dst, dwork);
     const conv: Converter = .init(config.native, format);
     for (0..height) |y| conv.run(want[y * n / height ..], src.row(@intCast(y)), width);

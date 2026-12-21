@@ -1540,7 +1540,7 @@ fn testDecodeWith(file: []const u8, format: PixelFormat, out: []u8, options: Opt
     const config = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     _ = (try d.decodeFrame(dst, work)) orelse return error.NoFrame;
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
     try testing.expectEqual(0, r.bufferedLen());
@@ -1968,7 +1968,7 @@ test "APNG frames: regions, blending, and the default image" {
             const work = try a.alloc(u8, config.work_len);
             defer a.free(work);
             var canvas: [4 * 3 * 8]u8 align(2) = undefined;
-            const dst = try PixelBuffer.init(canvas[0 .. 12 * format.bytesPerPixel()], format, 4, 3);
+            const dst: PixelBuffer = try .init(canvas[0 .. 12 * format.bytesPerPixel()], format, 4, 3);
             // In 8 bits, each frame is announced before it is drawn.
             const announce = format == .rgba8;
             const next0 = if (announce) try d.decodeFrameConfig() else null;
@@ -2073,7 +2073,7 @@ test "APNG blend-over with transparent source pixels leaves destination pixels u
             defer a.free(work);
             var canvas: [4 * 2 * 16]u8 align(4) = undefined;
             var before: [4 * 2 * 16]u8 align(4) = undefined;
-            const dst = try PixelBuffer.init(canvas[0 .. 8 * bpp], format, 4, 2);
+            const dst: PixelBuffer = try .init(canvas[0 .. 8 * bpp], format, 4, 2);
             _ = (try d.decodeFrame(dst, work)).?;
             @memcpy(before[0 .. 8 * bpp], canvas[0 .. 8 * bpp]);
             const second = (try d.decodeFrame(dst, work)).?;
@@ -2120,7 +2120,7 @@ test "an acTL count past the frame limit fails at the frame past it" {
     const work = try a.alloc(u8, config.work_len);
     defer a.free(work);
     var out: [4]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 1, 1);
     _ = (try d.decodeFrame(dst, work)).?;
     try testing.expectEqualSlices(u8, &px, &out);
     try testing.expectError(error.TooManyFrames, d.decodeFrameConfig());
@@ -2194,7 +2194,7 @@ test "an eXIf after the image data reaches the final config, other late chunks d
     const work = try a.alloc(u8, config.work_len);
     defer a.free(work);
     var out: [3]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgb8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .rgb8, 1, 1);
     while (try d.decodeFrame(dst, work)) |_| {}
     // decodeConfig still gives the first answer; finalConfig adds the eXIf.
     try testing.expectEqual(config, try d.decodeConfig());
@@ -2379,7 +2379,7 @@ test "metadata and blobs, through a reader that trickles" {
     const work = try a.alloc(u8, config.work_len);
     defer a.free(work);
     var got: [19 * 7]u8 = undefined;
-    const dst = try PixelBuffer.init(&got, .gray8, 19, 7);
+    const dst: PixelBuffer = try .init(&got, .gray8, 19, 7);
     _ = try d.decodeFrame(dst, work);
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
     try testing.expectEqualSlices(u8, &want, &got);

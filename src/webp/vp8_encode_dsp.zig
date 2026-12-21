@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const tables = @import("vp8_encode_tables.zig");
 const zigzag = tables.zigzag;
 

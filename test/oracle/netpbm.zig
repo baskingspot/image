@@ -67,12 +67,14 @@
 //! counts is the same as ours (10000 fuzzed inputs, seeds 2 and 3).
 
 const std = @import("std");
+
 const image = @import("image");
 const PixelFormat = image.PixelFormat;
 
+pub const fuzz = @import("fuzz").netpbm;
+
 pub const name = "netpbm";
 pub const Decoder = image.netpbm.Decoder;
-pub const fuzz = @import("fuzz").netpbm;
 pub const oracles = [_][]const u8{ "netpbm-wuffs", "netpbm-stb", "netpbm-magick" };
 /// The native formats, and two that convert.
 pub const formats = [_]PixelFormat{ .gray8, .gray16, .rgb8, .rgb16, .rgba8, .rgba16, .bgra8, .bgra16, .rgba_f32 };
@@ -202,7 +204,7 @@ fn ours(input: []const u8, maxval: ?u64) Ours {
 
 fn decodeOurs(input: []const u8, maxval: ?u64) Ours {
     var r: std.Io.Reader = .fixed(input);
-    var d = Decoder.init(&r, .{ .limits = .{ .max_pixels = 1 << 22 } });
+    var d: Decoder = .init(&r, .{ .limits = .{ .max_pixels = 1 << 22 } });
     const c = d.decodeConfig() catch |e| return .{ .err = e };
     const gpa = std.heap.smp_allocator;
     const len = image.PixelBuffer.len(c.native, c.width, c.height).?;

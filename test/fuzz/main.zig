@@ -18,8 +18,9 @@
 //!   fuzz gen TARGET SEED            (a generated input, on stdout)
 
 const std = @import("std");
-const targets = @import("targets.zig");
 const linux = std.os.linux;
+
+const targets = @import("targets.zig");
 
 const max_input = 1 << 20;
 /// A child whose heartbeat stops this long is hung.
@@ -150,7 +151,7 @@ fn Runner(comptime T: type) type {
         fn run(seconds: u64, seed: u64, out: []const u8) !u32 {
             shared = try mapShared();
             defer _ = linux.munmap(@ptrCast(shared), @sizeOf(Shared));
-            var arena = std.heap.ArenaAllocator.init(gpa);
+            var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const alloc = arena.allocator();
             defer minimized = .empty;

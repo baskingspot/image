@@ -10,9 +10,10 @@
 //! which is where libjpeg-turbo warns that the data segment ended early.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 
 pub const Error = error{
     ReadFailed,

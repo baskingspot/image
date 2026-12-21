@@ -1124,8 +1124,8 @@ test "float luma stays between the channels and below premultiplied alpha" {
 test "convertBuffer" {
     var a = [_]u8{ 1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0 };
     var b: [16]u8 = undefined;
-    const src = try PixelBuffer.initStride(&a, .rgb8, 2, 2, 8);
-    const dst = try PixelBuffer.init(&b, .bgra8, 2, 2);
+    const src: PixelBuffer = try .initStride(&a, .rgb8, 2, 2, 8);
+    const dst: PixelBuffer = try .init(&b, .bgra8, 2, 2);
     try convertBuffer(dst, src);
     try testing.expectEqualSlices(u8, &.{ 3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255, 12, 11, 10, 255 }, &b);
     try testing.expectError(error.SizeMismatch, convertBuffer(dst.sub(0, 0, 1, 2), src));

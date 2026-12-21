@@ -23,9 +23,9 @@
 //! needs bits past its chunk is an error.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
 
 pub const Error = error{
     ReadFailed,
@@ -263,8 +263,6 @@ const Group = extern struct {
     _pad: [2]u8 = .{ 0, 0 },
     literal: u32,
 };
-
-const Code = struct { table: u32, root: u8 };
 
 /// Decodes one symbol with the code at `table` (root bits `root`).
 inline fn readSymbol(br: *BitReader, tables: []const u16, table: u32, root: u8) u16 {
@@ -557,14 +555,6 @@ fn readGroup(br: *BitReader, cache_size: usize, tables: []u16, at: usize) Error!
         g.literal = a << 24 | r << 16 | b;
     }
     return .{ .group = g, .len = used };
-}
-
-/// A length or distance from its prefix symbol and extra bits.
-inline fn prefixValue(br: *BitReader, sym: u32) u32 {
-    if (sym < 4) return sym + 1;
-    const extra: u5 = @intCast((sym - 2) >> 1);
-    const offset = (2 + (sym & 1)) << extra;
-    return offset + br.read(extra) + 1;
 }
 
 /// The neighborhood a distance code of 1 to 120 names: (columns left,

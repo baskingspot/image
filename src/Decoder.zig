@@ -4,15 +4,15 @@
 //! namespace there (`image.qoi`) with a `Decoder` is all this needs.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const print = std.debug.print;
+const Io = std.Io;
+const testing = std.testing;
 
-const image = @import("root.zig");
 const decode = @import("decode.zig");
 const detect = @import("detect.zig");
 const Format = detect.Format;
 const PixelBuffer = @import("pixel.zig").PixelBuffer;
+const image = @import("root.zig");
 
 const Decoder = @This();
 
@@ -204,7 +204,7 @@ fn expectPixels(path: []const u8, width: u32, height: u32, fmt: image.PixelForma
     defer gpa.free(work);
     const pixels = try gpa.alloc(u8, PixelBuffer.len(fmt, width, height).?);
     defer gpa.free(pixels);
-    const dst = try PixelBuffer.init(pixels, fmt, width, height);
+    const dst: PixelBuffer = try .init(pixels, fmt, width, height);
     try testing.expect(try d.decodeFrame(dst, work) != null);
     try testing.expectEqual(crc, std.hash.Crc32.hash(pixels));
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
@@ -280,7 +280,7 @@ test "a seeker reaches the format's decoder" {
         info ++ "\x04\x05\x06\x80" ++ @as([4]u8, @splat(0)) ++
         info ++ "\x01\x02\x03\xff" ++ @as([4]u8, @splat(0));
     var out: [4]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 1, 1);
     for ([_]bool{ true, false }) |seek| {
         var r: Io.Reader = .fixed(file);
         var d: Decoder = try .initDetect(&r, .{ .seeker = if (seek) .fixed(&r) else null });
@@ -310,7 +310,7 @@ test "the final config, with what followed the frames" {
     const config = try d.decodeConfig();
     try testing.expectEqual(null, d.finalConfig());
     var out: [3]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgb8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .rgb8, 1, 1);
     _ = (try d.decodeFrame(dst, &.{})).?;
     try testing.expectEqual(null, d.finalConfig());
     try testing.expectEqual(null, try d.decodeFrame(dst, &.{}));
@@ -372,7 +372,7 @@ test "the next frame's config, before it is drawn" {
     const qoi = "qoif\x00\x00\x00\x01\x00\x00\x00\x01\x04\x00\xfe\x01\x02\x03" ++ @as([7]u8, @splat(0)) ++ "\x01";
     var r: Io.Reader = .fixed(qoi);
     var d: Decoder = try .initDetect(&r, .{});
-    const dst = try PixelBuffer.init(&out, .rgba8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 1, 1);
     const next = (try d.decodeFrameConfig()).?;
     try testing.expectEqual(next, (try d.decodeFrameConfig()).?);
     try testing.expectEqual(next, (try d.decodeFrame(dst, &.{})).?);

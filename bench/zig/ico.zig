@@ -1,6 +1,7 @@
 //! ICO's row: decode a one-entry icon from memory per call into RGBA.
 
 const std = @import("std");
+
 const image = @import("image");
 
 pub const ops = .{

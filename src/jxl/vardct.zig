@@ -7,21 +7,21 @@
 //! into three float planes (X, Y, B, or Y, Cb, Cr) of the frame.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const BitReader = @import("BitReader.zig");
-const entropy = @import("entropy.zig");
-const Arena = @import("Arena.zig");
 const vfill = @import("../fill.zig").fill;
-const headers = @import("headers.zig");
-const modular = @import("modular.zig");
-const quant = @import("quant.zig");
+const Arena = @import("Arena.zig");
+const BitReader = @import("BitReader.zig");
 const dct = @import("dct.zig");
-const filters = @import("filters.zig");
-const zigzag = @import("jbrd.zig").zigzag;
 const Strategy = dct.Strategy;
 const Decoder = @import("Decoder.zig");
+const entropy = @import("entropy.zig");
+const filters = @import("filters.zig");
+const headers = @import("headers.zig");
+const zigzag = @import("jbrd.zig").zigzag;
+const modular = @import("modular.zig");
+const quant = @import("quant.zig");
 
 pub const Error = modular.Error || headers.Error || error{
     /// The frame cannot hold a recompressed JPEG (`decodeJpeg`).
@@ -826,7 +826,7 @@ fn readOrders(br: *BitReader, arena: *Arena, s: *Shared, pass: usize, used_order
             counted |= bit;
             symbols += 3 * (1 + 64 * @as(usize, @as(Strategy, @fromBackingInt(@intCast(k))).covered()));
         }
-        code = try entropy.Code.read(br, arena, 8);
+        code = try .read(br, arena, 8);
         reader = try .init(&code, br, arena, 0, symbols);
     }
     var done: u32 = 0;

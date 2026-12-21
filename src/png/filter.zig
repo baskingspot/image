@@ -4,8 +4,8 @@
 //! first row). `src` may be `cur`.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 pub const Error = error{BadFilter};
 

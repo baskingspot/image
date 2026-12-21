@@ -5,14 +5,14 @@
 const encoder = @import("encode.zig");
 
 pub const Decoder = @import("Decoder.zig");
-pub const EncodeOptions = encoder.EncodeOptions;
-pub const EncodeError = encoder.EncodeError;
 pub const AnimationFrame = encoder.AnimationFrame;
-pub const Quantizer = encoder.Quantizer;
 pub const Dither = encoder.Dither;
-pub const workLen = encoder.workLen;
 pub const encode = encoder.encode;
 pub const encodeAnimation = encoder.encodeAnimation;
+pub const EncodeError = encoder.EncodeError;
+pub const EncodeOptions = encoder.EncodeOptions;
+pub const Quantizer = encoder.Quantizer;
+pub const workLen = encoder.workLen;
 
 test {
     _ = Decoder;

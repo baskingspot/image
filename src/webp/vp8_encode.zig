@@ -27,20 +27,21 @@
 //!   (src/webp/encode.zig) when that is smaller than raw.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
 
-const shared = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
-const lossless = @import("encode.zig");
-const tables = @import("vp8_encode_tables.zig");
-const dsp = @import("vp8_encode_dsp.zig");
-const coder = @import("vp8_encode_bool.zig");
-const trellis = @import("vp8_encode_trellis.zig");
+const shared = @import("../encode.zig");
 const vfill = @import("../fill.zig").fill;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
+const lossless = @import("encode.zig");
+const coder = @import("vp8_encode_bool.zig");
+const dsp = @import("vp8_encode_dsp.zig");
+const tables = @import("vp8_encode_tables.zig");
+const trellis = @import("vp8_encode_trellis.zig");
 
 /// How hard the encoder works to make the file small for its quality.
 pub const Effort = enum {
@@ -1681,8 +1682,6 @@ test {
     _ = trellis;
 }
 
-const Decoder = @import("Decoder.zig");
-
 /// Encodes `src` and decodes it with our decoder into `dst` (its native
 /// format), returning the file's length.
 fn roundTrip(src: PixelBuffer, options: EncodeOptions, dst: []u8) !usize {
@@ -1693,13 +1692,13 @@ fn roundTrip(src: PixelBuffer, options: EncodeOptions, dst: []u8) !usize {
     defer out.deinit();
     try encode(&out.writer, src, options, work);
     var r: Io.Reader = .fixed(out.written());
-    var d = Decoder.init(&r, .{});
+    var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     try testing.expectEqual(src.width, config.width);
     try testing.expectEqual(src.height, config.height);
     const dwork = try gpa.alloc(u8, config.work_len);
     defer gpa.free(dwork);
-    const buf = try PixelBuffer.init(dst, config.native, src.width, src.height);
+    const buf: PixelBuffer = try .init(dst, config.native, src.width, src.height);
     _ = try d.decodeFrame(buf, dwork);
     return out.written().len;
 }
@@ -1737,7 +1736,7 @@ test "a smooth image round-trips at every effort, better at higher quality" {
         px[i + 1] = @intCast((y * 255) / h);
         px[i + 2] = @intCast(128 + @as(i32, @intFromFloat(60 * @sin(@as(f64, @floatFromInt(x + y)) / 6))));
     };
-    const src = try PixelBuffer.init(&px, .rgb8, w, h);
+    const src: PixelBuffer = try .init(&px, .rgb8, w, h);
     var got: [w * h * 3]u8 = undefined;
     for ([_]Effort{ .fast, .default, .best }) |effort| {
         var last_psnr: f64 = 0;
@@ -1768,7 +1767,7 @@ test "alpha is kept exactly" {
             px[i + 2] = 90;
             px[i + 3] = if (pattern == 0) @intCast((x * y * 7) % 256) else @intCast(x * 8);
         };
-        const src = try PixelBuffer.init(&px, .rgba8, w, h);
+        const src: PixelBuffer = try .init(&px, .rgba8, w, h);
         var lens: [2]usize = undefined;
         for (&lens, [_]bool{ true, false }) |*len, compress| {
             len.* = try roundTrip(src, .{ .alpha_compression = compress }, &got);

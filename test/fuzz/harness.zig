@@ -29,9 +29,10 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const PixelFormat = image.PixelFormat;
 const PixelBuffer = image.PixelBuffer;
+const PixelFormat = image.PixelFormat;
 
 /// The limits fuzzed decoders run under, so a hostile header cannot make
 /// the harness allocate much.

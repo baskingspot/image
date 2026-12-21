@@ -7,9 +7,11 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
 const PixelBuffer = image.PixelBuffer;
+
+const harness = @import("harness.zig");
 
 pub const name = "wbmp_encode";
 
@@ -35,7 +37,7 @@ pub fn check(input: []const u8, choice: u64) !void {
     const src = PixelBuffer.init(pixels[0 .. width * height], .gray8, width, height) catch unreachable;
     image.wbmp.encode(&w, src, .{}, &.{}) catch return error.EncodeFailed;
     var r: Io.Reader = .fixed(w.buffered());
-    var d = image.wbmp.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: image.wbmp.Decoder = .init(&r, .{ .limits = harness.limits });
     _ = d.decodeConfig() catch return error.RoundTripDiffers;
     _ = d.decodeFrame(src, &.{}) catch return error.RoundTripDiffers;
     if (r.bufferedLen() != 0) return error.RoundTripDiffers;

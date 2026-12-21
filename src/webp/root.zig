@@ -2,15 +2,15 @@
 //! decoded by `Decoder`; `encode` writes lossless and `lossy.encode` lossy
 //! stills.
 
-pub const Decoder = @import("Decoder.zig");
-pub const lossy = @import("vp8_encode.zig");
-
 const encoder = @import("encode.zig");
-pub const EncodeOptions = encoder.EncodeOptions;
-pub const EncodeError = encoder.EncodeError;
-pub const workLen = encoder.workLen;
+
+pub const Decoder = @import("Decoder.zig");
 pub const encode = encoder.encode;
 pub const encodeAlpha = encoder.encodeAlpha;
+pub const EncodeError = encoder.EncodeError;
+pub const EncodeOptions = encoder.EncodeOptions;
+pub const workLen = encoder.workLen;
+pub const lossy = @import("vp8_encode.zig");
 
 test {
     _ = Decoder;

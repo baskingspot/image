@@ -7,8 +7,8 @@
 const std = @import("std");
 const testing = std.testing;
 
-const BitReader = @import("BitReader.zig");
 const Arena = @import("Arena.zig");
+const BitReader = @import("BitReader.zig");
 const modular = @import("modular.zig");
 
 pub const Error = modular.Error;

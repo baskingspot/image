@@ -12,10 +12,10 @@
 const std = @import("std");
 const testing = std.testing;
 
+const vfill = @import("../fill.zig").fill;
+const Arena = @import("Arena.zig");
 const BitReader = @import("BitReader.zig");
 const entropy = @import("entropy.zig");
-const Arena = @import("Arena.zig");
-const vfill = @import("../fill.zig").fill;
 const unpackSigned = @import("headers.zig").unpackSigned;
 
 pub const Error = entropy.Error || error{
@@ -759,7 +759,7 @@ const tree_contexts = 6;
 pub fn readTree(br: *BitReader, arena: *Arena, limit_in: usize) Error!Tree {
     const limit = @min(limit_in, max_tree_size);
     const start = arena.mark();
-    const tcode = try entropy.Code.read(br, arena, tree_contexts);
+    const tcode: entropy.Code = try .read(br, arena, tree_contexts);
     // A one-symbol property context that is not "leaf" never ends.
     if (!tcode.use_prefix and tcode.single[tcode.context_map[1]] > 0) return error.BadImage;
     var r: entropy.Reader = try .init(&tcode, br, arena, 0, @as(usize, @min(limit + 1, entropy.window_size)) * 5);
@@ -812,7 +812,7 @@ pub fn readTree(br: *BitReader, arena: *Arena, limit_in: usize) Error!Tree {
     arena.release(start);
     const kept = try arena.alloc(Node, n);
     @memmove(kept, nodes[0..n]);
-    const code = try entropy.Code.read(br, arena, (n + 1) / 2);
+    const code: entropy.Code = try .read(br, arena, (n + 1) / 2);
     return .{ .nodes = kept, .code = code };
 }
 

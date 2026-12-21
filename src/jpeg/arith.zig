@@ -14,8 +14,8 @@
 //! is `BadArithmeticCode`.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
 const huffman = @import("huffman.zig");
 const natural = huffman.natural;

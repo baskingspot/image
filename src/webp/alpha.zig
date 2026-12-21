@@ -6,8 +6,9 @@
 //! frame is an error; the preprocessing bits are otherwise ignored.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+
 const lossless = @import("lossless.zig");
 
 pub const Error = lossless.Error || error{

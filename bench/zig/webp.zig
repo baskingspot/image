@@ -5,6 +5,7 @@
 //! last, as libwebp's animation decoder does.
 
 const std = @import("std");
+
 const image = @import("image");
 
 pub const ops = .{

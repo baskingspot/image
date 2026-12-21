@@ -4,8 +4,8 @@
 //! 32-coefficient cosine series along the arc, added to X, Y, and B.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
 
 const Arena = @import("Arena.zig");
 const BitReader = @import("BitReader.zig");
@@ -62,7 +62,7 @@ fn unpack(v: u32) i64 {
 
 /// Reads the splines of a frame of `px` pixels.
 pub fn read(br: *BitReader, arena: *Arena, px: u64) Error!Splines {
-    const code = try entropy.Code.read(br, arena, num_contexts);
+    const code: entropy.Code = try .read(br, arena, num_contexts);
     var r: entropy.Reader = try .init(&code, br, arena, 0, entropy.window_size);
     const max_points: u64 = @min(1 << 20, px / 2);
     const num = @as(u64, try r.read(br, ctx_num_splines)) + 1;

@@ -11,10 +11,12 @@
 //! checksums show.
 
 const std = @import("std");
+
 const image = @import("image");
 
-pub const name = "jpeg_encode";
 pub const fuzz = @import("fuzz").jpeg;
+
+pub const name = "jpeg_encode";
 /// Reads the sources from the inputs.
 pub const Decoder = image.jpeg.Decoder;
 pub const oracles = [_][]const u8{"jpeg-turbo-encode"};

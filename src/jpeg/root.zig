@@ -4,11 +4,11 @@
 const encoder = @import("encode.zig");
 
 pub const Decoder = @import("Decoder.zig");
-pub const EncodeOptions = encoder.EncodeOptions;
+pub const encode = encoder.encode;
 pub const EncodeError = encoder.EncodeError;
+pub const EncodeOptions = encoder.EncodeOptions;
 pub const Subsampling = encoder.Subsampling;
 pub const workLen = encoder.workLen;
-pub const encode = encoder.encode;
 
 test {
     _ = Decoder;

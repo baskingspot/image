@@ -11,8 +11,9 @@
 //! is the fuzz target's check (test/fuzz/webp_lossy_encode.zig).
 
 const std = @import("std");
-const image = @import("image");
+
 const target = @import("fuzz").webp_lossy_encode;
+const image = @import("image");
 
 pub const name = "webp_lossy_encode";
 pub const fuzz = target;

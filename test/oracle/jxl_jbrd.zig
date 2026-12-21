@@ -6,10 +6,12 @@
 //! pixel limit in bytes is a rejection on both sides.
 
 const std = @import("std");
+
 const image = @import("image");
 
-pub const name = "jxl_jbrd";
 pub const fuzz = @import("fuzz").jxl_jbrd;
+
+pub const name = "jxl_jbrd";
 pub const oracles = [_][]const u8{"jxl_jbrd-libjxl"};
 pub const formats = [_]image.PixelFormat{.gray8};
 
@@ -64,7 +66,7 @@ pub const Decoder = struct {
     fn rebuild(d: *const Decoder, w: *std.Io.Writer) !void {
         const gpa = std.heap.smp_allocator;
         var r: std.Io.Reader = .fixed(d.input);
-        var x = image.jxl.JpegReconstructor.init(&r, .{ .seeker = .fixed(&r) });
+        var x: image.jxl.JpegReconstructor = .init(&r, .{ .seeker = .fixed(&r) });
         const work = try gpa.alloc(u8, try x.workLen());
         defer gpa.free(work);
         try x.run(w, work);

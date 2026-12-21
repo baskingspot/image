@@ -7,24 +7,24 @@
 
 pub const bmp = @import("bmp.zig");
 pub const convert = @import("convert.zig");
-pub const ico = @import("ico.zig");
 pub const gif = @import("gif.zig");
+pub const ico = @import("ico.zig");
 pub const jpeg = @import("jpeg.zig");
+pub const jxl = @import("jxl.zig");
+pub const jxl_encode = @import("jxl_encode.zig");
+pub const jxl_jbrd = @import("jxl_jbrd.zig");
+pub const netpbm = @import("netpbm.zig");
 pub const png = @import("png.zig");
 pub const png_encode = @import("png_encode.zig");
 pub const qoi = @import("qoi.zig");
+pub const resize = @import("resize.zig");
 pub const tga = @import("tga.zig");
-pub const netpbm = @import("netpbm.zig");
+pub const tiff = @import("tiff.zig");
+pub const tiff_encode = @import("tiff_encode.zig");
 pub const wbmp = @import("wbmp.zig");
 pub const webp = @import("webp.zig");
-pub const webp_lossy_encode = @import("webp_lossy_encode.zig");
-pub const tiff = @import("tiff.zig");
-pub const jxl = @import("jxl.zig");
-pub const jxl_jbrd = @import("jxl_jbrd.zig");
 pub const webp_encode = @import("webp_encode.zig");
-pub const tiff_encode = @import("tiff_encode.zig");
-pub const jxl_encode = @import("jxl_encode.zig");
-pub const resize = @import("resize.zig");
+pub const webp_lossy_encode = @import("webp_lossy_encode.zig");
 
 const Self = @This();
 

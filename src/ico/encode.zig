@@ -13,10 +13,12 @@
 const std = @import("std");
 const Io = std.Io;
 
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const bmp = @import("../bmp/encode.zig");
+const convertBuffer = @import("../convert.zig").convertBuffer;
 const Converter = @import("../convert.zig").Converter;
 const EncodeError = @import("../encode.zig").Error;
-const bmp = @import("../bmp/encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PngDecoder = @import("../png/Decoder.zig");
 const png = @import("../png/encode.zig");
 
 /// How an entry stores its pixels.
@@ -174,9 +176,7 @@ fn writeEntry(w: *Io.Writer, src: PixelBuffer) Error!void {
 }
 
 const testing = std.testing;
-const PngDecoder = @import("../png/Decoder.zig");
 const Decoder = @import("Decoder.zig").Generic(PngDecoder);
-const convertBuffer = @import("../convert.zig").convertBuffer;
 
 test "256 by 256 entries are PNG by default, smaller ones BMP, and each reads back, picked or in order" {
     const gpa = testing.allocator;

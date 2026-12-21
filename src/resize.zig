@@ -30,15 +30,15 @@
 //! `Orientation` says, the eight EXIF transforms, to show a photo upright.
 
 const std = @import("std");
-const builtin = @import("builtin");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
+const builtin = @import("builtin");
 
-const pixel = @import("pixel.zig");
-const PixelFormat = pixel.PixelFormat;
-const PixelBuffer = pixel.PixelBuffer;
 const convert = @import("convert.zig");
 const Orientation = @import("decode.zig").Orientation;
+const pixel = @import("pixel.zig");
+const PixelBuffer = pixel.PixelBuffer;
+const PixelFormat = pixel.PixelFormat;
 
 /// The filter each axis is resampled with. Its argument is a distance in
 /// source pixels on an axis that grows, and in destination pixels on one
@@ -1881,7 +1881,7 @@ test "orient applies each EXIF orientation" {
     // upright: row 0 goes where the orientation's first word says, column
     // 0 where its second says (EXIF 2.3, Orientation).
     const src_pixels = [_]u8{ 1, 2, 3, 4, 5, 6 };
-    const src = try PixelBuffer.init(@constCast(&src_pixels), .gray8, 3, 2);
+    const src: PixelBuffer = try .init(@constCast(&src_pixels), .gray8, 3, 2);
     const cases = [_]struct { Orientation, []const u8 }{
         .{ .top_left, &.{ 1, 2, 3, 4, 5, 6 } },
         .{ .top_right, &.{ 3, 2, 1, 6, 5, 4 } },
@@ -1895,7 +1895,7 @@ test "orient applies each EXIF orientation" {
     for (cases) |c| {
         var out: [6]u8 = undefined;
         const swap = @backingInt(c[0]) >= @backingInt(Orientation.left_top);
-        const dst = try PixelBuffer.init(&out, .gray8, if (swap) 2 else 3, if (swap) 3 else 2);
+        const dst: PixelBuffer = try .init(&out, .gray8, if (swap) 2 else 3, if (swap) 3 else 2);
         try orient(dst, src, c[0]);
         try testing.expectEqualSlices(u8, c[1], &out);
     }
@@ -1907,11 +1907,11 @@ test "orient moves whole pixels, strided, and checks its buffers" {
     // neither direction but crossing the stride; four turns are the start.
     var a: [10 * 9 * 3]u8 = undefined;
     for (&a, 0..) |*v, i| v.* = @intCast(i / 3 % 9 + i / (9 * 3) * 7);
-    const src = try PixelBuffer.initStride(&a, .rgb8, 7, 10, 9 * 3);
+    const src: PixelBuffer = try .initStride(&a, .rgb8, 7, 10, 9 * 3);
     var b: [7 * 10 * 3]u8 = undefined;
     var c: [10 * 7 * 3]u8 = undefined;
-    const turned = try PixelBuffer.init(&b, .rgb8, 10, 7);
-    const back = try PixelBuffer.init(&c, .rgb8, 7, 10);
+    const turned: PixelBuffer = try .init(&b, .rgb8, 10, 7);
+    const back: PixelBuffer = try .init(&c, .rgb8, 7, 10);
     try orient(turned, src, .right_top);
     // The source's bottom-left pixel is the top-left one, upright.
     try testing.expectEqualSlices(u8, src.row(9)[0..3], turned.row(0)[0..3]);
@@ -1930,12 +1930,12 @@ test "orient moves whole pixels, strided, and checks its buffers" {
 }
 
 test "empty destinations need no row storage" {
-    const empty = try PixelBuffer.initStride(&.{}, .gray8, 0, 3, 64);
-    const turned = try PixelBuffer.init(&.{}, .gray8, 3, 0);
+    const empty: PixelBuffer = try .initStride(&.{}, .gray8, 0, 3, 64);
+    const turned: PixelBuffer = try .init(&.{}, .gray8, 3, 0);
     try orient(turned, empty, .right_top);
     try testing.expectError(error.SizeMismatch, orient(turned, empty, .top_left));
     for ([_]PixelBuffer{ empty, turned }) |dst| {
-        var r = try Resizer.init(dst.format, dst.width, dst.height, .gray8, 1, 2, .{}, &.{});
+        var r: Resizer = try .init(dst.format, dst.width, dst.height, .gray8, 1, 2, .{}, &.{});
         try r.push(&.{1});
         try testing.expect(!r.take(&.{}));
         try r.push(&.{2});

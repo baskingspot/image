@@ -4,11 +4,13 @@
 //! quantized as the encoder documents.
 
 const std = @import("std");
+
 const image = @import("image");
-const harness = @import("harness.zig");
-const PixelFormat = image.PixelFormat;
-const PixelBuffer = image.PixelBuffer;
 const Kind = image.netpbm.Kind;
+const PixelBuffer = image.PixelBuffer;
+const PixelFormat = image.PixelFormat;
+
+const harness = @import("harness.zig");
 
 pub const name = "netpbm_encode";
 
@@ -64,7 +66,7 @@ fn checkKind(input: []const u8, choice: u64) !void {
     const options: image.netpbm.EncodeOptions = .{ .kind = kind, .maxval = maxval, .pfm_endian = endian };
     image.netpbm.encode(&w, src, options, &.{}) catch return error.EncodeFailed;
     var r: std.Io.Reader = .fixed(w.buffered());
-    var d = image.netpbm.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: image.netpbm.Decoder = .init(&r, .{ .limits = harness.limits });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.width != width or config.height != height) return error.RoundTripDiffers;
     const native = config.native;

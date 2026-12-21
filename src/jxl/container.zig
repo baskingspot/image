@@ -13,8 +13,8 @@
 //! reconstruction lands (docs/slop/jxl.md).
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
 const decode = @import("../decode.zig");
 

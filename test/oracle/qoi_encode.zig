@@ -6,10 +6,12 @@
 //! encoders write colorspace 0, sRGB.
 
 const std = @import("std");
+
 const image = @import("image");
 
-pub const name = "qoi_encode";
 pub const fuzz = @import("fuzz").qoi;
+
+pub const name = "qoi_encode";
 /// Reads the sources from the inputs.
 pub const Decoder = image.qoi.Decoder;
 pub const oracles = [_][]const u8{"qoi-qoih-encode"};

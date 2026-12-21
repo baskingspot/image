@@ -5,8 +5,8 @@
 //! specification's order, with its defaults when `all_default` is set.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
 const BitReader = @import("BitReader.zig");
 const Dist = BitReader.Dist;

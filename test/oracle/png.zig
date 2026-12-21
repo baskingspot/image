@@ -56,11 +56,14 @@
 //!   without tRNS (png.c), so the rest of its decode still counts.
 
 const std = @import("std");
+
+const png_fuzz = @import("fuzz").png;
 const image = @import("image");
+
+pub const fuzz = @import("fuzz").png;
 
 pub const name = "png";
 pub const Decoder = image.png.Decoder;
-pub const fuzz = @import("fuzz").png;
 pub const oracles = [_][]const u8{ "png-wuffs", "png-libpng", "png-spng" };
 pub const formats = [_]image.PixelFormat{ .rgba8, .bgra16 };
 
@@ -237,8 +240,6 @@ pub const hdr = struct {
         }
     };
 };
-
-const png_fuzz = @import("fuzz").png;
 
 fn hdrChunk(kind: []const u8) bool {
     return std.mem.eql(u8, kind, "cICP") or std.mem.eql(u8, kind, "mDCV") or std.mem.eql(u8, kind, "cLLI");

@@ -7,13 +7,13 @@
 //! decodes symbols from them. Tables live in the caller's `Arena`.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
 
-const BitReader = @import("BitReader.zig");
+const vfill = @import("../fill.zig").fill;
 const Arena = @import("Arena.zig");
+const BitReader = @import("BitReader.zig");
 
 pub const Error = BitReader.Error || Arena.Error || error{
     /// The entropy code is malformed: an invalid histogram, prefix code,
@@ -411,8 +411,8 @@ pub fn readContextMap(br: *BitReader, arena: *Arena, map: []u8) Error!u32 {
         const use_mtf = try br.boolean();
         const m = arena.mark();
         defer arena.release(m);
-        const code = try Code.readImpl(br, arena, 1, map.len <= 2);
-        var r = try Reader.init(&code, br, arena, 0, map.len);
+        const code: Code = try .readImpl(br, arena, 1, map.len <= 2);
+        var r: Reader = try .init(&code, br, arena, 0, map.len);
         var maxsym: u32 = 0;
         for (map) |*e| {
             const s = try r.read(br, 0);

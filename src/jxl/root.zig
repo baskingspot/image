@@ -1,12 +1,12 @@
 //! JPEG XL (ISO/IEC 18181-1 and -2): decode, and lossless encode.
 
 pub const Decoder = @import("Decoder.zig");
-pub const JpegReconstructor = @import("JpegReconstructor.zig");
-pub const encode = @import("encode.zig").encode;
-pub const workLen = @import("encode.zig").workLen;
-pub const EncodeOptions = @import("encode.zig").EncodeOptions;
-pub const EncodeError = @import("encode.zig").EncodeError;
 pub const Effort = @import("encode.zig").Effort;
+pub const encode = @import("encode.zig").encode;
+pub const EncodeError = @import("encode.zig").EncodeError;
+pub const EncodeOptions = @import("encode.zig").EncodeOptions;
+pub const workLen = @import("encode.zig").workLen;
+pub const JpegReconstructor = @import("JpegReconstructor.zig");
 
 test {
     _ = Decoder;

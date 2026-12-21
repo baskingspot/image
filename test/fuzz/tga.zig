@@ -4,9 +4,11 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
 const tga = image.tga;
+
+const harness = @import("harness.zig");
 
 pub const name = "tga";
 

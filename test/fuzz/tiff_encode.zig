@@ -5,9 +5,11 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
 const tiff = image.tiff;
+
+const harness = @import("harness.zig");
 
 pub const name = "tiff_encode";
 
@@ -97,7 +99,7 @@ fn checkPages(input: []const u8, choice: u64) !void {
     if (!std.mem.eql(u8, file, copy.buffered())) return error.RoundTripDiffers;
 
     var r: Io.Reader = .fixed(file);
-    var d = tiff.Decoder.init(&r, .{ .limits = harness.limits, .seeker = .fixed(&r) });
+    var d: tiff.Decoder = .init(&r, .{ .limits = harness.limits, .seeker = .fixed(&r) });
     const config = d.decodeConfig() catch return error.RoundTripDiffers;
     if (config.frame_count == null or config.frame_count.? != count) return error.RoundTripDiffers;
     const cw = config.width;

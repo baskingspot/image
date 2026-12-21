@@ -7,7 +7,9 @@
 //! and animations of frames of both kinds.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "webp";
@@ -40,7 +42,7 @@ const Drawn = struct { frame: image.Frame, hash: u64 };
 fn checkFrameConfig(input: []const u8) !void {
     var plain: [harness.limits.max_frames]Drawn = undefined;
     var r: std.Io.Reader = .fixed(input);
-    var d = image.webp.Decoder.init(&r, .{ .limits = harness.limits });
+    var d: image.webp.Decoder = .init(&r, .{ .limits = harness.limits });
     const c = d.decodeConfig() catch return;
     const dst = image.PixelBuffer.init(&canvas, .rgba8, c.width, c.height) catch unreachable;
     const len = dst.stride * dst.height;

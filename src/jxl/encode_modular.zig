@@ -9,14 +9,14 @@
 //! decoder computes them inline.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
 
-const ent = @import("encode_entropy.zig");
-const dec = @import("modular.zig");
 const Arena = @import("Arena.zig");
+const ent = @import("encode_entropy.zig");
 const Token = ent.Token;
 const Bump = @import("encode_mem.zig").Bump;
+const dec = @import("modular.zig");
 
 pub const num_props = 16;
 /// Earlier channels whose values may be properties, four properties each.

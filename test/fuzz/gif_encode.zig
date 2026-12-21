@@ -15,10 +15,12 @@
 
 const std = @import("std");
 const Io = std.Io;
+
 const image = @import("image");
-const harness = @import("harness.zig");
-const PixelBuffer = image.PixelBuffer;
 const gif = image.gif;
+const PixelBuffer = image.PixelBuffer;
+
+const harness = @import("harness.zig");
 
 pub const name = "gif_encode";
 

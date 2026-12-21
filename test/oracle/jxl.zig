@@ -50,11 +50,14 @@
 //! colors here, as this package does (test/oracle/jxl.c).
 
 const std = @import("std");
+
 const image = @import("image");
+
 const Oracle = @import("Oracle.zig");
 
-pub const name = "jxl";
 pub const fuzz = @import("fuzz").jxl;
+
+pub const name = "jxl";
 pub const oracles = [_][]const u8{"jxl-libjxl"};
 pub const formats = [_]image.PixelFormat{ .rgba16, .rgba16_premul, .rgba_f32 };
 

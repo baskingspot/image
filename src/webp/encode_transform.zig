@@ -5,9 +5,10 @@
 //! searched coarse to fine).
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const assert = std.debug.assert;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 
 /// Adds two pixels channel by channel, modulo 256.
 pub inline fn add(a: u32, b: u32) u32 {

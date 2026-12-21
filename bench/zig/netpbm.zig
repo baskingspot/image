@@ -3,7 +3,9 @@
 //! per call.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const input = @import("input.zig");
 
 pub const ops = .{

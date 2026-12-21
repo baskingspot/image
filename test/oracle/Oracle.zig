@@ -6,12 +6,13 @@
 //! Each `run` spawns the oracle once, so batch thousands of requests per
 //! call.
 
-const Oracle = @This();
-
 const std = @import("std");
-const mem = std.mem;
 const Io = std.Io;
+const mem = std.mem;
+
 const PixelFormat = @import("image").PixelFormat;
+
+const Oracle = @This();
 
 comptime {
     // oracle.h's `enum pixel_format` lists these, in order, and oracle.c's

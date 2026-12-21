@@ -72,11 +72,13 @@
 //! answer agrees.
 
 const std = @import("std");
+
 const image = @import("image");
+
+pub const fuzz = @import("fuzz").tiff;
 
 pub const name = "tiff";
 pub const Decoder = FirstPage;
-pub const fuzz = @import("fuzz").tiff;
 pub const oracles = [_][]const u8{ "tiff-rgba", "tiff-raw" };
 /// RGBA8 premultiplied for the RGBA interface, and every native format.
 pub const formats = [_]image.PixelFormat{

@@ -400,7 +400,7 @@ fn losslessFields(b: *const [5]u8) Error!struct { width: u32, height: u32, alpha
 /// A VP8 chunk's 10-byte frame header.
 fn lossyHeader(d: *Decoder, c: Chunk) Error!void {
     if (c.size < 10) return error.BadVp8;
-    const fh = try vp8.FrameHeader.parse(try d.take(10), c.size);
+    const fh: vp8.FrameHeader = try .parse(try d.take(10), c.size);
     try d.stillHeader(c, 10, fh.width, fh.height);
     d.frame = fh;
     if (d.alph == null) try d.lossyWork();
@@ -826,7 +826,7 @@ fn frameHead(d: *Decoder, c: Chunk) Error!?Pending {
             const need = alph_len + 8 + v_size + (v_size & 1);
             if (need > d.riff_left or d.riff_left - need < end) return error.BadChunk;
             if (v_size < 10) return error.BadVp8;
-            const v = try vp8.FrameHeader.parse(h[8..18], v_size);
+            const v: vp8.FrameHeader = try .parse(h[8..18], v_size);
             bw = v.width;
             bh = v.height;
             try s.seek(s.context, at);
@@ -838,7 +838,7 @@ fn frameHead(d: *Decoder, c: Chunk) Error!?Pending {
         if (n.tag == tags.vp8) {
             if (n.size < 10) return error.BadVp8;
             const h = d.reader.peekArray(18) catch |e| return mapRead(e);
-            const v = try vp8.FrameHeader.parse(h[8..18], n.size);
+            const v: vp8.FrameHeader = try .parse(h[8..18], n.size);
             bw = v.width;
             bh = v.height;
             has_alpha = false;
@@ -901,7 +901,7 @@ fn framePixels(d: *Decoder, p: Pending, dst: PixelBuffer, work: []u8) Error!deco
     var vp8_header: vp8.FrameHeader = undefined;
     if (n.tag == tags.vp8) {
         if (n.size < 10) return error.BadVp8;
-        vp8_header = try vp8.FrameHeader.parse(try d.take(10), n.size);
+        vp8_header = try .parse(try d.take(10), n.size);
         // Only a frame read without a seeker can differ (`frameHead`).
         if (vp8_header.width != f.width or vp8_header.height != f.height) return error.AlphaBehind;
         d.image_left = n.size - 10;
@@ -1116,7 +1116,7 @@ fn testDecode(file: []const u8, format: PixelFormat, out: []u8) !decode.Config {
     const config = try d.decodeConfig();
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     _ = (try d.decodeFrame(dst, work)) orelse return error.NoFrame;
     try testing.expectEqual(null, try d.decodeFrame(dst, work));
     try testing.expectEqual(config, try d.decodeConfig());
@@ -1172,7 +1172,7 @@ test "known answers: libwebp odd edges, straight alpha and RGB under zero alpha"
     // Compare only invariant wire fields, not compression decisions: VP8L
     // signature and packed dimensions/alpha/version, or VP8X, raw ALPH
     // and the VP8 key-frame start code and dimensions (RFC 9649, 6386).
-    const src = try PixelBuffer.init(std.mem.asBytes(&source), .rgba8, 5, 3);
+    const src: PixelBuffer = try .init(std.mem.asBytes(&source), .rgba8, 5, 3);
     const lossless_encoder = @import("encode.zig");
     const lossy_encoder = @import("vp8_encode.zig");
     inline for (.{ lossless_encoder, lossy_encoder }, 0..) |enc, k| {
@@ -1385,7 +1385,7 @@ test "an animation frame whose alpha is another size than its ANMF says" {
     std.mem.writeInt(u32, file[4..8], @intCast(file.len - 8), .little);
 
     var out: [2 * 2 * 4]u8 = undefined;
-    const dst = try PixelBuffer.init(&out, .rgba8, 2, 2);
+    const dst: PixelBuffer = try .init(&out, .rgba8, 2, 2);
     for ([_]bool{ true, false }) |seeking| {
         var r: Io.Reader = .fixed(file);
         var d: Decoder = .init(&r, .{ .seeker = if (seeking) .fixed(&r) else null });
@@ -1443,7 +1443,7 @@ test "transparent overlays preserve the canvas except on disposed pixels" {
         const work = try testing.allocator.alloc(u8, config.work_len);
         defer testing.allocator.free(work);
         var px: [6 * 2 * 16]u8 = undefined;
-        const dst = try PixelBuffer.init(&px, format, 6, 2);
+        const dst: PixelBuffer = try .init(&px, format, 6, 2);
         _ = (try d.decodeFrame(dst, work)).?;
         _ = (try d.decodeFrame(dst, work)).?;
         const bpp = format.bytesPerPixel();
@@ -1517,7 +1517,7 @@ test "an animation: regions, blending, and the previous frame's disposal" {
     const work = try testing.allocator.alloc(u8, config.work_len);
     defer testing.allocator.free(work);
     var px: [6 * 2 * 4]u8 = @splat(0xaa);
-    const dst = try PixelBuffer.init(&px, .rgba8, 6, 2);
+    const dst: PixelBuffer = try .init(&px, .rgba8, 6, 2);
     var want: [6 * 2 * 4]u8 = undefined;
     const greens = test_greens;
 

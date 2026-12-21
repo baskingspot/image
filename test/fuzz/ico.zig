@@ -4,7 +4,9 @@
 //! on its own.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "ico";
@@ -42,8 +44,8 @@ fn checkSeeking(input: []const u8) !void {
     const len = image.PixelBuffer.len(.bgra8, config.width, config.height).?;
     @memset(canvases[0][0..len], 0);
     @memset(canvases[1][0..len], 0);
-    const fd = try image.PixelBuffer.init(&canvases[0], .bgra8, config.width, config.height);
-    const sd = try image.PixelBuffer.init(&canvases[1], .bgra8, config.width, config.height);
+    const fd: image.PixelBuffer = try .init(&canvases[0], .bgra8, config.width, config.height);
+    const sd: image.PixelBuffer = try .init(&canvases[1], .bgra8, config.width, config.height);
     const work = work_buffer[0..config.work_len];
     while (true) {
         const want = f.decodeFrame(fd, work) catch |e| {

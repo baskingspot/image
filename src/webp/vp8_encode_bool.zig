@@ -10,11 +10,12 @@
 //! into spare memory and still learn its length when it does not fit.
 
 const std = @import("std");
-const testing = std.testing;
+const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
+
 const tables = @import("vp8_encode_tables.zig");
 const bands = tables.bands;
-const assert = std.debug.assert;
 
 /// Codes booleans into `out` (section 7.3's encoder).
 pub const Writer = struct {

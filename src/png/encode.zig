@@ -25,17 +25,19 @@
 //!   and once to write, gives the same file, as ICO's PNG entries need.
 
 const std = @import("std");
-const testing = std.testing;
 const print = std.debug.print;
 const Io = std.Io;
+const testing = std.testing;
+
 const zlib = @import("compress").zlib;
 
-const shared = @import("../encode.zig");
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const decode = @import("../decode.zig");
+const shared = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 const crc32 = @import("crc32.zig");
+const Decoder = @import("Decoder.zig");
 const forward = @import("forward.zig");
 const reduce = @import("reduce.zig");
 
@@ -695,8 +697,6 @@ fn delay(flicks: u64) [2]u16 {
     return .{ @intCast(@min(pick[0], 65535)), @intCast(@max(pick[1], 1)) };
 }
 
-const Decoder = @import("Decoder.zig");
-
 test {
     _ = forward;
     _ = reduce;
@@ -799,7 +799,7 @@ test "a still image reads back" {
     var file: [4096]u8 = undefined;
     var px: [4 * 6]u8 = undefined;
     for (&px, 0..) |*b, i| b.* = @intCast(i * 9);
-    const src = try PixelBuffer.init(&px, .rgba8, 3, 2);
+    const src: PixelBuffer = try .init(&px, .rgba8, 3, 2);
     var w: Io.Writer = .fixed(&file);
     try encode(&w, src, .{}, testWork());
     var r: Io.Reader = .fixed(w.buffered());
@@ -831,7 +831,7 @@ test "max_depth 8 stores 16-bit sources at 8 bits, still reduced" {
                 std.mem.writeInt(u16, px[i * 8 + k * 2 ..][0..2], v, .little);
             }
         }
-        const src = try PixelBuffer.init(&px, .rgba16, 16, 16);
+        const src: PixelBuffer = try .init(&px, .rgba16, 16, 16);
         for ([_]MaxDepth{ .@"16", .@"8" }) |max| {
             var w: Io.Writer = .fixed(&file);
             try encode(&w, src, .{ .max_depth = max }, testWork());
@@ -880,13 +880,13 @@ test "the bytes do not depend on what the work memory held" {
         const noise = random.uintLessThan(u8, 4) * @intFromBool(random.uintLessThan(u8, 8) == 0);
         b.* = tile[(x + 3 * y) % 16 * 4 + i % 4] +% noise;
     }
-    const src = try PixelBuffer.init(px, .rgba8, width, height);
+    const src: PixelBuffer = try .init(px, .rgba8, width, height);
     // Another image, larger and at its own effort, to leave the work
     // memory as a real encode does.
     const other_px = try gpa.alloc(u8, 3 * 32 * 20);
     defer gpa.free(other_px);
     for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 32 * 7 + i / (3 * 32) * 3 + random.uintLessThan(u8, 3));
-    const other = try PixelBuffer.init(other_px, .rgb8, 32, 20);
+    const other: PixelBuffer = try .init(other_px, .rgb8, 32, 20);
 
     const len = workLen(.{ .effort = .best }, other.width, other.height).?;
     const work = try gpa.alloc(u8, len);
@@ -967,7 +967,7 @@ test "the bytes do not depend on what the work memory held" {
 test "metadata chunks are written and read" {
     var file: [8192]u8 = undefined;
     var px = [_]u8{ 1, 2, 3, 4, 5, 6 };
-    const src = try PixelBuffer.init(&px, .rgb8, 2, 1);
+    const src: PixelBuffer = try .init(&px, .rgb8, 2, 1);
     // Big-endian TIFF, one IFD entry: orientation (0x0112), SHORT, 6.
     const exif_data = "MM\x00\x2a\x00\x00\x00\x08" ++ "\x00\x01" ++
         "\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00" ++ "\x00\x00\x00\x00";
@@ -1032,7 +1032,7 @@ test "metadata chunks are written and read" {
 test "HDR chunks are written and read" {
     var file: [1024]u8 = undefined;
     var px = [_]u8{ 1, 2, 3, 4, 5, 6 };
-    const src = try PixelBuffer.init(&px, .rgb8, 2, 1);
+    const src: PixelBuffer = try .init(&px, .rgb8, 2, 1);
     const cicp: decode.Metadata.Cicp = .{ .primaries = 9, .transfer = 16, .matrix = 0, .full_range = false };
     // Display P3 and D65; a 4000-nit display; light levels near the
     // largest a chunk holds, 214,748.3647 nits.
@@ -1110,7 +1110,7 @@ test "an animation reads back frame by frame" {
     try testing.expectEqual(2, config.frame_count.?);
     try testing.expectEqual(3, config.loop_count.?);
     var canvas: [4 * 4 * 4]u8 = undefined;
-    const dst = try PixelBuffer.init(&canvas, .rgba8, 4, 4);
+    const dst: PixelBuffer = try .init(&canvas, .rgba8, 4, 4);
     const f0 = (try d.decodeFrame(dst, testWork())).?;
     try testing.expectEqualSlices(u8, &a, &canvas);
     try testing.expectEqual(frames[0].duration, f0.duration);

@@ -196,7 +196,7 @@ fn readHeaders(d: *Decoder) Error!void {
     const br = &d.br;
     const sig = try br.bits(16);
     if (sig != 0x0aff) return error.BadSignature;
-    d.image = try headers.ImageHeader.read(br);
+    d.image = try .read(br);
     try d.options.limits.checkSize(d.image.width, d.image.height);
     if (d.image.animation == null) try d.options.limits.checkFrames(1);
     if (d.image.colour.want_icc) {
@@ -205,7 +205,7 @@ fn readHeaders(d: *Decoder) Error!void {
         d.icc_state = .{ .encoded = size };
     } else if (d.image.preview == null) {
         try br.zeroPadToByte();
-        const fh = try headers.FrameHeader.read(br, &d.image, false);
+        const fh: headers.FrameHeader = try .read(br, &d.image, false);
         d.next_frame = fh;
         // The TOC's first bit says whether its sections are permuted.
         d.next_toc_permuted = (br.peek(1) catch 1) == 1;
@@ -760,7 +760,7 @@ fn skipPreview(d: *Decoder) Error!void {
     const st = &d.store;
     const m = st.arena.mark();
     defer st.arena.release(m);
-    const fh = try headers.FrameHeader.read(&d.br, &d.image, true);
+    const fh: headers.FrameHeader = try .read(&d.br, &d.image, true);
     const dims: headers.Dims = .init(&fh);
     const toc = try frame.readToc(&d.br, &st.arena, &dims, fh.passes.num);
     try d.br.skipBits(toc.total * 8);
@@ -1796,7 +1796,7 @@ test "an XYB image with an ICC profile reports the linear sRGB it is written in"
         }
     };
     var px: [8 * 8 * 4]u8 = undefined;
-    const dst = try PixelBuffer.init(&px, .rgba8, 8, 8);
+    const dst: PixelBuffer = try .init(&px, .rgba8, 8, 8);
     for ([_]bool{ true, false }) |with_sink| {
         var sink: Sink = .{};
         r = .fixed(lossless);
@@ -1926,7 +1926,7 @@ test "an image survives a broken box after its codestream" {
         "\x00\x00\x00\x00\x6a\x78\x6c\x20\x00\x00\x00\x27\x6a\x78\x6c\x63\xff\x0a\x08\x10\x10\x50\x5c\x08" ++
         "\x08\x00\x01\x00\x44\x00\x4b\x18\x8b\x15\xc2\x01\x63\x5c\xf0\x7f\x00\x0e\xc0\xfe\x60\x19\x00";
     var px: [2 * 2 * 3]u8 = undefined;
-    const dst = try PixelBuffer.init(&px, .rgb8, 2, 2);
+    const dst: PixelBuffer = try .init(&px, .rgb8, 2, 2);
     // A box whose size runs past the end of the file: the image comes back
     // whole, and the call after it reports the box.
     var r: Io.Reader = .fixed(file ++ "\x00\x00\x03\xe8zzzz");

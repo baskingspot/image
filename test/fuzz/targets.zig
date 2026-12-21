@@ -4,35 +4,34 @@
 
 const std = @import("std");
 
-pub const harness = @import("harness.zig");
-
 pub const bmp = @import("bmp.zig");
 pub const bmp_encode = @import("bmp_encode.zig");
-pub const ico = @import("ico.zig");
-pub const ico_encode = @import("ico_encode.zig");
 pub const gif = @import("gif.zig");
 pub const gif_encode = @import("gif_encode.zig");
-pub const png = @import("png.zig");
-pub const png_encode = @import("png_encode.zig");
+pub const harness = @import("harness.zig");
+pub const ico = @import("ico.zig");
+pub const ico_encode = @import("ico_encode.zig");
 pub const jpeg = @import("jpeg.zig");
 pub const jpeg_encode = @import("jpeg_encode.zig");
-pub const qoi = @import("qoi.zig");
-pub const qoi_encode = @import("qoi_encode.zig");
-pub const tiff = @import("tiff.zig");
-pub const tiff_encode = @import("tiff_encode.zig");
-pub const tga = @import("tga.zig");
-pub const tga_encode = @import("tga_encode.zig");
+pub const jxl = @import("jxl.zig");
+pub const jxl_encode = @import("jxl_encode.zig");
+pub const jxl_jbrd = @import("jxl_jbrd.zig");
 pub const netpbm = @import("netpbm.zig");
 pub const netpbm_encode = @import("netpbm_encode.zig");
+pub const png = @import("png.zig");
+pub const png_encode = @import("png_encode.zig");
+pub const qoi = @import("qoi.zig");
+pub const qoi_encode = @import("qoi_encode.zig");
+pub const resize = @import("resize.zig");
+pub const tga = @import("tga.zig");
+pub const tga_encode = @import("tga_encode.zig");
+pub const tiff = @import("tiff.zig");
+pub const tiff_encode = @import("tiff_encode.zig");
 pub const wbmp = @import("wbmp.zig");
 pub const wbmp_encode = @import("wbmp_encode.zig");
 pub const webp = @import("webp.zig");
-pub const webp_lossy_encode = @import("webp_lossy_encode.zig");
-pub const jxl = @import("jxl.zig");
-pub const jxl_jbrd = @import("jxl_jbrd.zig");
 pub const webp_encode = @import("webp_encode.zig");
-pub const jxl_encode = @import("jxl_encode.zig");
-pub const resize = @import("resize.zig");
+pub const webp_lossy_encode = @import("webp_lossy_encode.zig");
 
 const Self = @This();
 

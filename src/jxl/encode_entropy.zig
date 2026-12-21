@@ -10,18 +10,22 @@
 //! reads after the code: ANS streams start with the encoder's final state.
 
 const std = @import("std");
-const testing = std.testing;
 const assert = std.debug.assert;
 const Io = std.Io;
+const testing = std.testing;
 
+const Arena = @import("Arena.zig");
+const BitReader = @import("BitReader.zig");
 const BitWriter = @import("encode_bits.zig").BitWriter;
 const Bump = @import("encode_mem.zig").Bump;
-
 const entropy = @import("entropy.zig");
-pub const log_tab_size = entropy.log_tab_size;
-pub const tab_size = entropy.tab_size;
 const Alias = entropy.Alias;
 const initAlias = entropy.initAlias;
+const test_work = @import("test_work.zig");
+
+pub const log_tab_size = entropy.log_tab_size;
+pub const tab_size = entropy.tab_size;
+
 /// Tokens are below this: every hybrid configuration here keeps 32-bit
 /// values under 256 tokens.
 pub const alphabet = 256;
@@ -1013,17 +1017,13 @@ fn moveToFront(map: []const u8, out: []Token) void {
 
 // Tests: every code decodes with the decoder's entropy.zig.
 
-const BitReader = @import("BitReader.zig");
-const Arena = @import("Arena.zig");
-const test_work = @import("test_work.zig");
-
 fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) !void {
     const mem_buf = try test_work.alloc(4 << 20);
     defer test_work.free(mem_buf);
     var mem: Bump = .init(mem_buf);
     var h: Histograms = try .init(&mem, num_contexts);
     h.addTokens(tokens, options.config);
-    const code = try Code.build(&mem, &h, options);
+    const code: Code = try .build(&mem, &h, options);
     const out = try testing.allocator.alloc(u8, 1 << 16);
     defer testing.allocator.free(out);
     var w: BitWriter = .init(out);
@@ -1043,8 +1043,8 @@ fn roundTrip(tokens: []const Token, num_contexts: usize, options: BuildOptions) 
     const arena_buf = try test_work.alloc(8 << 20);
     defer test_work.free(arena_buf);
     var arena: Arena = .init(arena_buf);
-    const dcode = try entropy.Code.read(&br, &arena, num_contexts);
-    var rd = try entropy.Reader.init(&dcode, &br, &arena, 0, tokens.len);
+    const dcode: entropy.Code = try .read(&br, &arena, num_contexts);
+    var rd: entropy.Reader = try .init(&dcode, &br, &arena, 0, tokens.len);
     for (tokens) |t| try testing.expectEqual(t.value, try rd.read(&br, t.ctx));
     try testing.expect(rd.finalOk());
 }

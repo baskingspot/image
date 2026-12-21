@@ -11,9 +11,11 @@
 //! which `generate` records by their hashes. The rest is jxl.zig's.
 
 const std = @import("std");
-const image = @import("image");
-const jxl = @import("jxl.zig");
+
 const target = @import("fuzz").jxl_encode;
+const image = @import("image");
+
+const jxl = @import("jxl.zig");
 
 pub const name = "jxl_encode";
 pub const Decoder = jxl.Decoder;

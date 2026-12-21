@@ -2,6 +2,7 @@
 //! work memory from a static buffer, as a caller that reuses it would.
 
 const std = @import("std");
+
 const image = @import("image");
 
 pub const ops = .{

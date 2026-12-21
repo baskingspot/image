@@ -3,9 +3,10 @@
 //! counts (T.81 K.2), and the bit writer with its byte stuffing.
 
 const std = @import("std");
-const vfill = @import("../fill.zig").fill;
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
+
+const vfill = @import("../fill.zig").fill;
 const Spec = @import("huffman.zig").Spec;
 const standard = @import("huffman.zig").standard;
 

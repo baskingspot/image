@@ -6,9 +6,9 @@
 const std = @import("std");
 const testing = std.testing;
 
+const Arena = @import("Arena.zig");
 const BitReader = @import("BitReader.zig");
 const entropy = @import("entropy.zig");
-const Arena = @import("Arena.zig");
 
 pub const Error = entropy.Error || error{
     /// The profile's encoding is malformed.
@@ -60,7 +60,7 @@ fn context(i: usize, b1: u8, b2: u8) usize {
 pub fn read(br: *BitReader, arena: *Arena, enc_size: u64) Error![]u8 {
     if (enc_size > max_size) return error.BadIcc;
     const start_bits = br.pos;
-    const code = try entropy.Code.read(br, arena, 41);
+    const code: entropy.Code = try .read(br, arena, 41);
     var r: entropy.Reader = try .init(&code, br, arena, 0, @intCast(@min(enc_size, entropy.window_size)));
     const n: usize = @intCast(enc_size);
     const enc = try arena.alloc(u8, n);

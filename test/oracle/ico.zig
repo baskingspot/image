@@ -51,11 +51,13 @@
 //!   pads a 32-bit entry 0 cut short within its mask with zeros.
 
 const std = @import("std");
+
 const image = @import("image");
 
-pub const name = "ico";
-pub const Decoder = @import("fuzz").ico.FirstEntry;
 pub const fuzz = @import("fuzz").ico;
+pub const Decoder = @import("fuzz").ico.FirstEntry;
+
+pub const name = "ico";
 pub const oracles = [_][]const u8{"ico-magick"};
 pub const formats = [_]image.PixelFormat{ .rgba8, .bgra8 };
 

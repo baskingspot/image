@@ -25,15 +25,15 @@
 //!   with an end-of-bitmap code.
 
 const std = @import("std");
-const testing = std.testing;
-const Io = std.Io;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
 
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const decode = @import("../decode.zig");
 const vfill = @import("../fill.zig").fill;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 
 pub const Error = decode.Error || error{
     /// RLE data that writes past the image or ends without an

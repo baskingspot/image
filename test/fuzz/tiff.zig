@@ -4,7 +4,9 @@
 //! compression, and sample format the decoder reads.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "tiff";

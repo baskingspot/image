@@ -18,21 +18,21 @@
 //! as libjpeg-turbo does.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const shared = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const shared = @import("../encode.zig");
 const vfill = @import("../fill.zig").fill;
-const huffman = @import("huffman.zig");
-const Spec = huffman.Spec;
-const natural = huffman.natural;
-const henc = @import("huffman_encode.zig");
-const Codes = henc.Codes;
-const BitWriter = henc.BitWriter;
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 const fdct = @import("fdct.zig");
+const huffman = @import("huffman.zig");
+const natural = huffman.natural;
+const Spec = huffman.Spec;
+const henc = @import("huffman_encode.zig");
+const BitWriter = henc.BitWriter;
+const Codes = henc.Codes;
 const simd = @import("simd.zig");
 
 pub const Subsampling = enum {
@@ -1101,7 +1101,7 @@ test "known answers: Exif and an ICC profile one byte past a full APP2" {
     const at = std.mem.find(u8, file, first) orelse return error.MissingProfile;
     const data = file[at + first.len ..];
     try testing.expectEqualSlices(u8, profile[0..65519], data[0..65519]);
-    try testing.expect(std.mem.startsWith(u8, data[65519..], "\xff\xe2\x00\x11ICC_PROFILE\x00\x02\x02X"));
+    try testing.expectStringStartsWith(data[65519..], "\xff\xe2\x00\x11ICC_PROFILE\x00\x02\x02X");
 }
 
 test "downsampling alternates its rounding" {

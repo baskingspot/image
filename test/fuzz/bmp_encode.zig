@@ -3,7 +3,9 @@
 //! images of more than 256 colors, so it still round-trips.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "bmp_encode";

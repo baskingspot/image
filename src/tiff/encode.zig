@@ -29,17 +29,20 @@
 //! strip, so it grows with the height only by four bytes a strip.
 
 const std = @import("std");
-const builtin = @import("builtin");
-const testing = std.testing;
-const Io = std.Io;
-const zlib = @import("compress").zlib;
 const assert = std.debug.assert;
+const Io = std.Io;
+const testing = std.testing;
+const builtin = @import("builtin");
 
-const shared = @import("../encode.zig");
-const decode = @import("../decode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const zlib = @import("compress").zlib;
+
+const convertBuffer = @import("../convert.zig").convertBuffer;
 const Converter = @import("../convert.zig").Converter;
+const decode = @import("../decode.zig");
+const shared = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
+const Decoder = @import("Decoder.zig");
 const lzw = @import("encode_lzw.zig");
 const packbits = @import("encode_packbits.zig");
 
@@ -702,9 +705,6 @@ fn predict(row: []u8, spp: usize, wide: bool) void {
 
 // Tests. Each file is read back by `image.tiff.Decoder`, forward only.
 
-const Decoder = @import("Decoder.zig");
-const convertBuffer = @import("../convert.zig").convertBuffer;
-
 fn encodeAlloc(pages: []const PixelBuffer, options: EncodeOptions) ![]u8 {
     const gpa = testing.allocator;
     var wmax: u32 = 1;
@@ -752,7 +752,7 @@ fn expectPagesWith(
     defer gpa.free(work);
     const canvas = try gpa.alloc(u8, PixelBuffer.len(config.native, config.width, config.height).?);
     defer gpa.free(canvas);
-    const dst = try PixelBuffer.init(canvas, config.native, config.width, config.height);
+    const dst: PixelBuffer = try .init(canvas, config.native, config.width, config.height);
     for (pages, natives) |src, native| {
         const frame = (try d.decodeFrame(dst, work)).?;
         try testing.expectEqual(src.width, frame.width);
@@ -761,9 +761,9 @@ fn expectPagesWith(
         defer gpa.free(got);
         const want = try gpa.alloc(u8, got.len);
         defer gpa.free(want);
-        const g = try PixelBuffer.init(got, native, src.width, src.height);
+        const g: PixelBuffer = try .init(got, native, src.width, src.height);
         try convertBuffer(g, dst.sub(0, 0, src.width, src.height));
-        const wb = try PixelBuffer.init(want, native, src.width, src.height);
+        const wb: PixelBuffer = try .init(want, native, src.width, src.height);
         try convertBuffer(wb, src);
         try testing.expectEqualSlices(u8, want, got);
     }
@@ -794,7 +794,7 @@ test "known answers: libtiff planar BigTIFF tiles and Group 4 strips" {
     // is one tile clipped on two sides; the IFD follows the data.
     var rgb: [5 * 3 * 3]u8 = undefined;
     for (&rgb, 0..) |*v, i| v.* = @truncate(i * 71);
-    const colors = try PixelBuffer.init(&rgb, .rgb8, 5, 3);
+    const colors: PixelBuffer = try .init(&rgb, .rgb8, 5, 3);
     const planar = try expectPagesWith(@embedFile("testdata/planar.tif"), &.{colors}, &.{.rgb8}, true);
     try testing.expectEqual(PixelFormat.rgb8, planar.native);
 
@@ -805,7 +805,7 @@ test "known answers: libtiff planar BigTIFF tiles and Group 4 strips" {
         0,   0,   0,   0, 0,   0,   0,   0, 255,
         255, 255, 255, 0, 255, 255, 255, 0, 0,
     };
-    const fax = try PixelBuffer.init(&gray, .gray8, 9, 3);
+    const fax: PixelBuffer = try .init(&gray, .gray8, 9, 3);
     const g4 = try expectPagesWith(@embedFile("testdata/g4.tif"), &.{fax}, &.{.gray8}, true);
     try testing.expectEqual(PixelFormat.gray8, g4.native);
 }
@@ -835,7 +835,7 @@ test "known answers: libtiff strip payloads, predictor and RGBA readback" {
     // For Deflate compare the inflated bytes (Python zlib.decompress):
     // Predictor 2 differences restart at 34, not zero, on the second row.
     var gray = [_]u8{ 0, 255, 1, 64, 128, 127, 153, 119, 34, 34, 68, 68, 68, 68, 85, 119, 119, 119 };
-    const src = try PixelBuffer.init(&gray, .gray8, 9, 2);
+    const src: PixelBuffer = try .init(&gray, .gray8, 9, 2);
     const Case = struct { compression: Compression, code: u32, predictor: bool, payload: []const u8 };
     const cases = [_]Case{
         .{ .compression = .none, .code = 1, .predictor = false, .payload = &gray },
@@ -936,7 +936,7 @@ test "a palette when it is smaller, at the narrowest index width" {
             const c: u32 = if (i < colors) @intCast(i) else random.uintLessThan(u32, colors);
             px[i * 3 ..][0..3].* = .{ @truncate(c), @truncate(c >> 8), 7 };
         }
-        const src = try PixelBuffer.init(px, .rgb8, w, h);
+        const src: PixelBuffer = try .init(px, .rgb8, w, h);
         const file = try encodeAlloc(&.{src}, .{ .compression = .none });
         defer gpa.free(file);
         _ = try expectPages(file, &.{src}, &.{.rgb8});
@@ -1054,13 +1054,13 @@ test "deflate strips start in place, whatever the work memory held" {
         const noise = random.uintLessThan(u8, 4) * @intFromBool(random.uintLessThan(u8, 8) == 0);
         b.* = tile[(x + 3 * y) % 16 * 4 + i % 4] +% noise;
     }
-    const src = try PixelBuffer.init(px, .rgba8, width, height);
+    const src: PixelBuffer = try .init(px, .rgba8, width, height);
     // Another image, larger and at its own effort, to leave the work
     // memory as a real encode does.
     const other_px = try gpa.alloc(u8, 3 * 32 * 20);
     defer gpa.free(other_px);
     for (other_px, 0..) |*b, i| b.* = @truncate(i / 3 % 32 * 7 + i / (3 * 32) * 3 + random.uintLessThan(u8, 3));
-    const other = try PixelBuffer.init(other_px, .rgb8, 32, 20);
+    const other: PixelBuffer = try .init(other_px, .rgb8, 32, 20);
 
     const len = @max(
         workLen(.{ .compression = .deflate }, width, height).?,

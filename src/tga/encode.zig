@@ -10,13 +10,13 @@
 //! specification asks.
 
 const std = @import("std");
-const testing = std.testing;
 const Io = std.Io;
+const testing = std.testing;
 
-const shared = @import("../encode.zig");
-const PixelFormat = @import("../pixel.zig").PixelFormat;
-const PixelBuffer = @import("../pixel.zig").PixelBuffer;
 const Converter = @import("../convert.zig").Converter;
+const shared = @import("../encode.zig");
+const PixelBuffer = @import("../pixel.zig").PixelBuffer;
+const PixelFormat = @import("../pixel.zig").PixelFormat;
 
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 // ast-grep-ignore: public-struct-field-default -- options bag: a caller overrides one knob
@@ -177,6 +177,6 @@ test encode {
     try testing.expect(d.trailer().?.footer);
     // Sizes past the header's 16 bits, and too little work memory.
     try testing.expectEqual(null, workLen(.{}, 0x10000, 1));
-    const src = try PixelBuffer.init(@constCast(&rgb), .rgb8, 2, 1);
+    const src: PixelBuffer = try .init(@constCast(&rgb), .rgb8, 2, 1);
     try testing.expectError(error.WorkTooSmall, encode(&w, src, .{}, work[0..8]));
 }

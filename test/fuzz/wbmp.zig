@@ -2,7 +2,9 @@
 //! corpus files and generated headers and rows.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const harness = @import("harness.zig");
 
 pub const name = "wbmp";

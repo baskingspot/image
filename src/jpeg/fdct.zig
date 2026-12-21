@@ -22,13 +22,14 @@
 
 const std = @import("std");
 const testing = std.testing;
+
 const natural = @import("huffman.zig").natural;
 const simd = @import("simd.zig");
-const Y = simd.Y;
 const D = simd.D;
 const madd = simd.madd;
 const pack = simd.pack;
 const unpack = simd.unpack;
+const Y = simd.Y;
 
 const fix_0_298631336 = 2446;
 const fix_0_390180644 = 3196;

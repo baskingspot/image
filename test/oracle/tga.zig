@@ -48,11 +48,13 @@
 //!   out Wuffs's RGB answers for those files.
 
 const std = @import("std");
+
 const image = @import("image");
+
+pub const fuzz = @import("fuzz").tga;
 
 pub const name = "tga";
 pub const Decoder = image.tga.Decoder;
-pub const fuzz = @import("fuzz").tga;
 pub const oracles = [_][]const u8{ "tga-wuffs", "tga-stb", "tga-magick" };
 /// RGBA and RGB, which every oracle writes, and BGRA, Wuffs's and the
 /// file's own order.

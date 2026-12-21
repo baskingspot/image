@@ -675,7 +675,7 @@ fn testDecode(file: anytype, format: PixelFormat, out: []u8) !struct { decode.Co
     var d: Decoder = .init(&r, .{});
     const config = try d.decodeConfig();
     var work: [1024]u8 = undefined;
-    const dst = try PixelBuffer.init(out, format, config.width, config.height);
+    const dst: PixelBuffer = try .init(out, format, config.width, config.height);
     const frame = (try d.decodeFrame(dst, &work)).?;
     try testing.expectEqual(config.width, frame.width);
     try testing.expectEqual(null, try d.decodeFrame(dst, &work));
@@ -946,7 +946,7 @@ test "the footer and extension area" {
     var ar: Io.Reader = .fixed(after);
     var ad: ImageDecoder = try .init(.tga, &ar, .{});
     const config = try ad.decodeConfig();
-    const dst = try PixelBuffer.init(&out, .gray8, 1, 1);
+    const dst: PixelBuffer = try .init(&out, .gray8, 1, 1);
     while (try ad.decodeFrame(dst, &.{})) |_| {}
     const final = ad.finalConfig().?;
     try testing.expectEqual(e.background, final.background);

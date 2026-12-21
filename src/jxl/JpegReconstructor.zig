@@ -143,7 +143,7 @@ fn makePlan(r: *JpegReconstructor) Error!Plan {
 
     // The codestream's size and the coefficient pass's work memory.
     try seeker.seek(seeker.context, 0);
-    var d = Decoder.init(r.reader, .{ .limits = r.options.limits });
+    var d: Decoder = .init(r.reader, .{ .limits = r.options.limits });
     const config = try d.decodeConfig();
     p.width = config.width;
     p.height = config.height;
@@ -335,7 +335,7 @@ fn runPlan(r: *JpegReconstructor, writer: *Io.Writer, work: []u8) Error!void {
     // The coefficients and quantization tables, and the ICC profile.
     try seeker.seek(seeker.context, 0);
     var icc: IccSink = .{ .buf = p.icc.of(work) };
-    var d = Decoder.init(r.reader, .{ .limits = r.options.limits, .blob_sink = icc.sink() });
+    var d: Decoder = .init(r.reader, .{ .limits = r.options.limits, .blob_sink = icc.sink() });
     _ = try d.decodeConfig();
     const coef_mem = p.coefs.of(work);
     const skip = std.mem.alignPointerOffset(coef_mem.ptr, @alignOf(i16)).?;

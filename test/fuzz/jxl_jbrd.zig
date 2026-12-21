@@ -12,12 +12,13 @@
 
 const std = @import("std");
 const Io = std.Io;
-const image = @import("image");
-const harness = @import("harness.zig");
-const jxl_fuzz = @import("jxl.zig");
 
+const image = @import("image");
 const JpegReconstructor = image.jxl.JpegReconstructor;
 const jbrd = JpegReconstructor.jbrd;
+
+const harness = @import("harness.zig");
+const jxl_fuzz = @import("jxl.zig");
 
 pub const name = "jxl_jbrd";
 
@@ -59,10 +60,10 @@ fn code(e: anyerror) u16 {
 fn checkReconstructor(input: []const u8, choice: u64) !void {
     const step = 1 + choice % 7;
     var fixed: Io.Reader = .fixed(input);
-    var r = JpegReconstructor.init(&fixed, .{ .limits = harness.limits, .seeker = .fixed(&fixed) });
+    var r: JpegReconstructor = .init(&fixed, .{ .limits = harness.limits, .seeker = .fixed(&fixed) });
     var trickle: Trickle = undefined;
     trickle.init(input, step);
-    var t = JpegReconstructor.init(&trickle.reader, .{ .limits = harness.limits, .seeker = trickle.seeker() });
+    var t: JpegReconstructor = .init(&trickle.reader, .{ .limits = harness.limits, .seeker = trickle.seeker() });
 
     const len = r.workLen() catch |e| {
         if (t.workLen()) |_| return error.ChunkedDiffers else |e2| if (code(e) != code(e2)) return error.ChunkedDiffers;
@@ -86,7 +87,7 @@ fn checkReconstructor(input: []const u8, choice: u64) !void {
 
     if (len > 0) {
         fixed = .fixed(input);
-        var short = JpegReconstructor.init(&fixed, .{ .limits = harness.limits, .seeker = .fixed(&fixed) });
+        var short: JpegReconstructor = .init(&fixed, .{ .limits = harness.limits, .seeker = .fixed(&fixed) });
         var discard: Io.Writer.Discarding = .init(&.{});
         if (short.run(&discard.writer, work_buffer[0 .. len - 1])) |_| return error.UndersizeAccepted else |_| {}
     }

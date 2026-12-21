@@ -16,11 +16,14 @@
 //! only the final canvas is encoded, as a still.
 
 const std = @import("std");
+
 const image = @import("image");
+
 const gif_oracle = @import("gif.zig");
 
-pub const name = "gif_encode";
 pub const fuzz = @import("fuzz").gif;
+
+pub const name = "gif_encode";
 pub const oracles = [_][]const u8{ "gif-wuffs", "gif-giflib" };
 pub const formats = [_]image.PixelFormat{ .rgba8, .bgra8 };
 
