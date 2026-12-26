@@ -46,7 +46,6 @@ Docs split by reader. `README.md`, `CHANGELOG.md`, and `THIRD_PARTY.md` are for 
 - `just fmt` formats Zig, Nix, Markdown, and the justfile; `just lint` checks them and lints the workflows with actionlint and zizmor.
 - Implement from the specifications and papers, not by translating another implementation's source. Reference libraries are oracles and benchmarks.
 - This repo's GitHub settings come from `baskingspot/.github`: run `just settings --repo image` in a checkout of that repo. Do not change them by hand.
-- To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, and the audit passing.
 
 ## Changelog
 
