@@ -7,7 +7,7 @@ All notable changes to image are recorded here. The format follows
 
 ### Added
 
-- `image.resize`: `resize.resize` scales a `PixelBuffer` from any size and pixel format to any other, and `resize.Resizer` does it a row at a time in a few rows of memory; `resize.Options` picks the filter (nearest neighbor, box, triangle, B-spline, Catmull-Rom, Mitchell, Lanczos-3, or stb_image_resize's default), the edge mode, and filtering stored values or sRGB in linear light, and `resize.workLen` sizes the work memory.
+- `image.resize`: `resize.resize` scales a `PixelBuffer` from any size and pixel format to any other, and `resize.Resizer` does it a row at a time in a few rows of memory; `resize.Options` picks the filter (nearest neighbor, box, triangle, B-spline, Catmull-Rom, Mitchell, Lanczos-3, or stb_image_resize's default), the edge mode, and filtering stored values or sRGB in linear light, and `resize.workLen` sizes the work memory. It applies `.srgb` consistently across channel orders, float conversions and alpha modes, so call `resize.workLen` again for the extra conversion row these cases can need; it preserves straight float colors at subnormal alpha, and `resize.Resizer` yields empty rows for zero-width destinations.
 - `image.resize.orient` writes an image turned and flipped as an `image.Orientation` says (the eight EXIF orientations), to show a photo upright.
 
 ### Changed
@@ -31,8 +31,6 @@ All notable changes to image are recorded here. The format follows
 - `image.bmp.workLen` in `.auto` mode accounts for the gray palette when checking the 4 GiB file limit on narrow images.
 - `image.bmp.workLen` and `image.bmp.encode` accept zero-height images even when a single row would take 4 GiB or more.
 - `image.jxl.workLen` and `image.jxl.encode` no longer overflow when planning lossless images of 523,264 pixels or more at `.default` or `.best` effort. `workLen` returns null for excessive group counts.
-- `image.resize` applies `.srgb` consistently across channel orders, float conversions and alpha modes. Call `resize.workLen` again for the extra conversion row these cases can need.
-- `image.resize` preserves straight float colors at subnormal alpha and `resize.Resizer` yields empty rows for zero-width destinations.
 - `image.ico.Decoder` reports `Frame.is_opaque` for an opaque PNG selected by `entry` or stored alone in an ICO or CUR file.
 - `image.netpbm.Decoder` rejects the first image of a raw sequence with `error.TooManyFrames` when `max_frames` is zero.
 - `image.gif.encodeAnimation` clamps even the longest `AnimationFrame.duration` to 65535 centiseconds without overflowing.
@@ -41,7 +39,7 @@ All notable changes to image are recorded here. The format follows
 - `image.tiff.Decoder` accounts for 8-bit palettes on later pages when sizing the canvas with a seeker and skips unused later-page metadata that could cause `error.DataBehind` without one.
 - `image.tiff.Decoder` honors `max_frames = 0` on the first page and counts looping page chains correctly at the frame limit.
 - `image.tiff.Decoder` rounds metric density to pixels per meter instead of pixels per centimeter and omits truncated ICC and XMP blobs from `Metadata`.
-- `PixelBuffer.row` and `PixelBuffer.sub` accept empty regions with nonzero stride without requiring storage for padding.
+- `image.PixelBuffer.row` and `image.PixelBuffer.sub` accept empty regions with nonzero stride without requiring storage for padding.
 - `image.detect` and `Decoder.initDetect` recognize PBM, PGM, and PPM comments immediately after the magic number and WBMP dimensions with leading zero groups that fit in the 18-byte prefix.
 - `image.jxl.Decoder.decodeConfig` reports the image's stored orientation in `metadata.orientation` instead of always returning `.top_left`.
 
