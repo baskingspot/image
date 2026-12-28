@@ -27,7 +27,7 @@ step "building the dev shell"
 nix develop --command true
 
 step "fetching Zig packages"
-nix develop --command zig build --fetch
+nix develop --command zig build --fetch=all
 
 # Amp and supervised services start in non-interactive login shells, so give
 # those the dev shell's environment when they start in the repository.
