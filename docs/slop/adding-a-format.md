@@ -92,7 +92,7 @@ Rules every decoder keeps (AGENTS.md has the reasons):
   `EntryBehind`) when the seeker is null. Never seek for data ahead, so a
   file laid out in order decodes from any stream. A format with its own
   `Options` adds a `seeker` field only if it moves back, and
-  `image.Decoder` passes on the shared fields a format's `Options` has; `src/ico/Decoder.zig`'s `goTo` is the example, and its
+  `image.Decoder` passes on the shared fields a format's `Options` has; `src/ico/decoder.zig`'s `goTo` is the example, and its
   fuzz target checks that a seeker changes nothing but what was behind.
   `harness.checkDecoder` checks a decoder whose own `Options` has a
   `seeker` twice, forward only and with a seeker over each of its readers,

@@ -176,7 +176,7 @@ fn writeEntry(w: *Io.Writer, src: PixelBuffer) Error!void {
 }
 
 const testing = std.testing;
-const Decoder = @import("Decoder.zig").Generic(PngDecoder);
+const Decoder = @import("decoder.zig").Generic(PngDecoder);
 
 test "256 by 256 entries are PNG by default, smaller ones BMP, and each reads back, picked or in order" {
     const gpa = testing.allocator;
