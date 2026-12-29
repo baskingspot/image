@@ -2,11 +2,11 @@
 //! PNG data, and encode BMP and PNG entries. PNG entries decode through
 //! `image.png` when the build has it.
 
-const image = @import("../root.zig");
+const png = @import("../png/root.zig");
 const decoder = @import("decoder.zig");
 const encoder = @import("encode.zig");
 
-pub const Decoder = decoder.Generic(if (@hasDecl(image, "png")) image.png.Decoder else void);
+pub const Decoder = decoder.Generic(png.Decoder);
 pub const Entry = decoder.Entry;
 pub const max_entries = decoder.max_entries;
 pub const EncodeOptions = encoder.Options;

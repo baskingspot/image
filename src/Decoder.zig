@@ -1,18 +1,31 @@
 //! A decoder for any format this build supports: `initDetect` picks the
 //! format from the input's first bytes, and the calls are the same as each
-//! format's own `Decoder`. The formats come from the package root: a format
-//! namespace there (`image.qoi`) with a `Decoder` is all this needs.
+//! format's own `Decoder`. Each format module with a `Decoder` is all this
+//! needs.
 
 const std = @import("std");
 const print = std.debug.print;
 const Io = std.Io;
 const testing = std.testing;
 
+const bmp_mod = @import("bmp/root.zig");
 const decode = @import("decode.zig");
 const detect = @import("detect.zig");
 const Format = detect.Format;
-const PixelBuffer = @import("pixel.zig").PixelBuffer;
-const image = @import("root.zig");
+const gif_mod = @import("gif/root.zig");
+const ico_mod = @import("ico/root.zig");
+const jpeg_mod = @import("jpeg/root.zig");
+const jxl_mod = @import("jxl/root.zig");
+const netpbm_mod = @import("netpbm/root.zig");
+const pixel = @import("pixel.zig");
+const PixelBuffer = pixel.PixelBuffer;
+const PixelFormat = pixel.PixelFormat;
+const png_mod = @import("png/root.zig");
+const qoi_mod = @import("qoi/root.zig");
+const tga_mod = @import("tga/root.zig");
+const tiff_mod = @import("tiff/root.zig");
+const wbmp_mod = @import("wbmp/root.zig");
+const webp_mod = @import("webp/root.zig");
 
 const Decoder = @This();
 
@@ -49,15 +62,32 @@ const Union = union(Format) {
     qoi: Impl(.qoi),
 };
 
+fn ModuleFor(f: Format) type {
+    return switch (f) {
+        .png => png_mod,
+        .jpeg => jpeg_mod,
+        .gif => gif_mod,
+        .webp => webp_mod,
+        .tiff => tiff_mod,
+        .jxl => jxl_mod,
+        .bmp => bmp_mod,
+        .ico, .cur => ico_mod,
+        .tga => tga_mod,
+        .netpbm => netpbm_mod,
+        .wbmp => wbmp_mod,
+        .qoi => qoi_mod,
+    };
+}
+
 /// Whether this build decodes `format`.
 pub fn supports(f: Format) bool {
     switch (f) {
-        inline else => |tag| return comptime @hasDecl(image, tag.namespace()),
+        inline else => |tag| return comptime @hasDecl(ModuleFor(tag), "Decoder"),
     }
 }
 
 fn Impl(comptime f: Format) type {
-    return if (supports(f)) @field(image, f.namespace()).Decoder else Missing;
+    return if (supports(f)) ModuleFor(f).Decoder else Missing;
 }
 
 const Missing = struct {
@@ -190,7 +220,7 @@ test "detect and decode" {
 
 // CRC-32 of the reference decoder's tightly packed pixels (the named
 // test/oracle op with pixels requested). Use byte formats on every CPU.
-fn expectPixels(path: []const u8, width: u32, height: u32, fmt: image.PixelFormat, crc: u32) !void {
+fn expectPixels(path: []const u8, width: u32, height: u32, fmt: PixelFormat, crc: u32) !void {
     errdefer print("reference image: {s}\n", .{path});
     const gpa = testing.allocator;
     const file = try Io.Dir.cwd().readFileAlloc(testing.io, path, gpa, .limited(1 << 16));
