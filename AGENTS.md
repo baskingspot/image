@@ -12,6 +12,8 @@ Image decoders and encoders in Zig, with no C: PNG and APNG, JPEG, GIF, WebP, TI
 
 Zig 0.17 only, 0.17.1 or later. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just ci`. Run `just fmt` before you commit. `.agents/setup` installs Nix when an orb lacks it and warms the dev shell.
 
+CI runs on x86-64. On an aarch64 host, do not run a native Debug test build. Zig 0.17.1 uses more than 60 GiB to compile it, and earlyoom kills the process. Run the tests for x86-64 under QEMU with `zig build test -Dtarget=x86_64-linux-musl -fqemu`.
+
 ## Safety
 
 These decoders read untrusted files, so a hostile input must never crash, hang, read or write out of bounds, or use unbounded memory. It gets an error.
