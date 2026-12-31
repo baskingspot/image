@@ -18,6 +18,7 @@
       # toolchain version: change both together.
       imports = with inputs.baskingspot.flakeModules; [
         base
+        shed
         docs
         zig."0.17"
       ];
@@ -62,6 +63,7 @@
           devShells.default = pkgs.mkShell {
             inputsFrom = with config.devShells; [
               base
+              shed
               docs
               config.devShells."zig-0-17"
             ];
